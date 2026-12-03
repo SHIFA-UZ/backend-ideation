@@ -313,10 +313,13 @@ class PatientController(
         } else if (appointment.paymentStatus == Appointment.PaymentStatus.PENDING) {
             paymentService.cancelOpenConsultation(appointment.id)
         }
+        val unpaidHold = BookingPaymentPolicy.isUnpaidHold(appointment.status, appointment.paymentStatus)
 
         appointment.status = Appointment.Status.CANCELLED
         appointment.holdExpiresAt = null
         appointments.save(appointment)
+        // Releasing an unpaid checkout hold: nobody was told about the booking, so nobody is told it is gone.
+        if (unpaidHold) return mapOf("message" to "Appointment cancelled successfully")
 
         // Notify doctor that patient cancelled the appointment.
         val doctor = appointment.doctor
