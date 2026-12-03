@@ -25,7 +25,8 @@ import org.mockito.Mockito.verify
 class AppointmentPaymentSettlementTest {
     private val appointments = mock(com.shifa.appointments.application.Appointments::class.java)
     private val payments = mock(PaymentRepository::class.java)
-    private val settlement = AppointmentPaymentSettlement(appointments, payments)
+    private val notifications = mock(com.shifa.notifications.application.NotificationService::class.java)
+    private val settlement = AppointmentPaymentSettlement(appointments, payments, notifications)
     private val doctor = DoctorProfile(
         id = 5,
         user = User(id = 1, passwordHash = "x"),
@@ -104,5 +105,29 @@ class AppointmentPaymentSettlementTest {
         assertEquals(Appointment.PaymentStatus.FAILED, apt.paymentStatus)
         assertEquals(PaymentStatus.CANCELLED, payment.status)
         verify(appointments, times(1)).save(apt)
+    }
+
+    @Test
+    fun `an expiring hold the doctor never saw tells nobody, one a reschedule announced tells the doctor (UIT B04)`() {
+        val notice = com.shifa.notifications.domain.Notification.Type.APPOINTMENT_RESCHEDULED_BY_PATIENT
+        val anyRow = com.shifa.notifications.domain.Notification(title = "", message = "", type = notice)
+        `when`(appointments.save(any(Appointment::class.java) ?: visit(Appointment.Status.PENDING_PAYMENT))).thenAnswer { it.arguments[0] }
+        `when`(notifications.save(any() ?: anyRow)).thenAnswer { it.arguments[0] }
+
+        `when`(appointments.findByIdForUpdate(7L)).thenReturn(Optional.of(visit(Appointment.Status.PENDING_PAYMENT)))
+        settlement.onGatewayFailed(7L, expired = true)
+        verify(notifications, org.mockito.Mockito.never()).save(any() ?: anyRow)
+
+        val announced = visit(Appointment.Status.PENDING_PAYMENT, id = 8L)
+        `when`(appointments.findByIdForUpdate(8L)).thenReturn(Optional.of(announced))
+        `when`(notifications.alreadyNotifiedDoctor(5L, 8L, notice)).thenReturn(true)
+        settlement.onGatewayFailed(8L, expired = true)
+
+        assertEquals(Appointment.Status.EXPIRED, announced.status)
+        val row = org.mockito.ArgumentCaptor.forClass(com.shifa.notifications.domain.Notification::class.java)
+        verify(notifications).save(row.capture() ?: anyRow)
+        assertEquals(com.shifa.notifications.domain.Notification.Type.APPOINTMENT_CANCELLED_BY_PATIENT, row.value.type)
+        assertEquals(8L, row.value.appointmentId)
+        verify(notifications).sendDoctorNotificationAfterCommit(any(), any() ?: anyRow, any() ?: emptyMap())
     }
 }

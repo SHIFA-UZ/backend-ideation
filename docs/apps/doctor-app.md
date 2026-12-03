@@ -91,6 +91,10 @@ support request can be matched to a backend log line.
   minutes before the start (UIT B71; the same window as the app's Start button). Already in progress is 200.
 - `attachmentCount` counts every live document linked to the visit, the doctor's visit summary PDF included (UIT B60);
   each document's `creatorType` says who uploaded it. The AI briefing still reads only what the patient attached.
+- A patient's reschedule adds an inbox-only `APPOINTMENT_CANCELLED_BY_PATIENT` row for the old visit next to the
+  reschedule push, also when the new time waits for payment (UIT B04). If that new time is then released, fails or
+  expires unpaid, the doctor gets an `APPOINTMENT_CANCELLED_BY_PATIENT` row and push for it. Moving an unpaid hold the
+  doctor never saw is a new booking to them (nothing while it waits for payment).
 
 ## 6. Known backend items that will need app work later (not in this release)
 
