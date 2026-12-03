@@ -38,6 +38,29 @@ class SmsOtpService(
         }
         val code = persistNewCode(normalized, purpose)
             ?: return SmsOtpSendResult.Failure(SmsOtpSendFailure.SMS_SEND_LIMIT_REACHED)
+        return deliver(normalized, code, purpose)
+    }
+
+    /**
+     * For the code requests anyone can make (sign-in, password reset; UIT B101): counted against the same hourly cap
+     * whether or not [send], and the SMS goes out on a virtual thread, so neither the answer nor its timing says whether
+     * an account exists. When the provider refuses it, [onProviderFailure] runs there too (the e-mail fallback).
+     * False past the cap (or for a number that doesn't normalize).
+     */
+    @Transactional
+    fun requestCode(phone: String, purpose: String, send: Boolean, onProviderFailure: (() -> Unit)? = null): Boolean {
+        val normalized = PhoneNormalizer.normalize(phone) ?: return false
+        val code = persistNewCode(normalized, purpose) ?: return false
+        if (send) {
+            Thread.startVirtualThread {
+                runCatching { if (deliver(normalized, code, purpose) is SmsOtpSendResult.Failure) onProviderFailure?.invoke() }
+                    .onFailure { log.warn("Background SMS OTP for {}*** failed: {}", normalized.take(6), it.javaClass.simpleName) }
+            }
+        }
+        return true
+    }
+
+    private fun deliver(normalized: String, code: String, purpose: String): SmsOtpSendResult {
         val message = when (purpose) {
             SmsVerificationCode.PURPOSE_REGISTRATION -> SmsOtpFormatting.registrationOtpBody(code)
             SmsVerificationCode.PURPOSE_FORGOT_PASSWORD -> SmsOtpFormatting.forgotPasswordOtpBody(code)

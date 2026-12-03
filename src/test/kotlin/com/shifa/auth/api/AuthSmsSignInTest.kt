@@ -35,6 +35,9 @@ import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Test
 import org.mockito.ArgumentMatchers.any
 import org.mockito.ArgumentMatchers.anyString
+import org.mockito.ArgumentMatchers.eq
+import org.mockito.ArgumentMatchers.anyBoolean
+import org.mockito.ArgumentCaptor
 import org.mockito.Mockito.`when`
 import org.mockito.Mockito.verifyNoInteractions
 import org.springframework.beans.factory.annotation.Autowired
@@ -138,36 +141,36 @@ class AuthSmsSignInTest {
                 .content("""{"phone":"+998 90 123 45 67","code":"$code"}"""),
         )
 
+    private val login = SmsVerificationCode.PURPOSE_LOGIN
+
+    private fun smsCodesAccepted() {
+        `when`(smsOtpService.requestCode(anyString(), anyString(), anyBoolean(), any())).thenReturn(true)
+    }
+
     @Test
-    fun `a doctor's number gets the sign-in code by sms`() {
+    fun `a doctor's number gets the sign-in code by sms, and the provider's refusal falls back to e-mail off the request`() {
         doctorSignedUp()
-        `when`(smsOtpService.sendCode(phone, SmsVerificationCode.PURPOSE_LOGIN)).thenReturn(SmsOtpSendResult.Success)
+        smsCodesAccepted()
+        `when`(emailOtpService.requestCode(anyString(), anyString(), anyBoolean())).thenReturn(true)
 
         send("""{"phone":"+998 90 123 45 67"}""")
             .andExpect(status().isOk)
             .andExpect(jsonPath("$.channel").value("sms"))
-        verifyNoInteractions(emailOtpService)
-    }
-
-    @Test
-    fun `when the sms provider fails the code goes to the account's e-mail, without naming it (UIT B101)`() {
-        doctorSignedUp()
-        `when`(smsOtpService.sendCode(phone, SmsVerificationCode.PURPOSE_LOGIN))
-            .thenReturn(SmsOtpSendResult.Failure(SmsOtpSendFailure.SMS_PROVIDER_FAILED))
-        `when`(emailOtpService.sendCode("doc@example.com", EmailVerificationCode.PURPOSE_LOGIN)).thenReturn(true)
-
-        send("""{"phone":"$phone"}""")
-            .andExpect(status().isOk)
-            .andExpect(jsonPath("$.channel").value("email"))
-            .andExpect(jsonPath("$.smsFallbackUsed").value(true))
             .andExpect(jsonPath("$.emailHint").doesNotExist())
+        @Suppress("UNCHECKED_CAST")
+        val fallback = ArgumentCaptor.forClass(Function0::class.java) as ArgumentCaptor<() -> Unit>
+        org.mockito.Mockito.verify(smsOtpService).requestCode(eq(phone) ?: "", eq(login) ?: "", eq(true), fallback.capture())
+        verifyNoInteractions(emailOtpService)
+
+        // What runs in the background when DevSMS refuses the text: the code goes to the account's e-mail.
+        fallback.value.invoke()
+        org.mockito.Mockito.verify(emailOtpService).requestCode("doc@example.com", EmailVerificationCode.PURPOSE_LOGIN, true)
     }
 
     @Test
     fun `an unknown, locked, disabled or patient-only number gets a doctor's answer and no sms (UIT B101)`() {
         doctorSignedUp()
-        `when`(smsOtpService.sendCode(phone, SmsVerificationCode.PURPOSE_LOGIN)).thenReturn(SmsOtpSendResult.Success)
-        `when`(smsOtpService.persistNewCode(anyString(), anyString())).thenReturn("000000")
+        smsCodesAccepted()
         val success = send("""{"phone":"$phone"}""").andExpect(status().isOk).andReturn().response.contentAsString
 
         val others = listOf(
@@ -187,34 +190,15 @@ class AuthSmsSignInTest {
             val body = send("""{"phone":"$number"}""").andExpect(status().isOk).andReturn().response.contentAsString
             assertEquals(success, body, number)
             // Counted against the hourly cap like a real send, but nothing goes out.
-            org.mockito.Mockito.verify(smsOtpService).persistNewCode(number, SmsVerificationCode.PURPOSE_LOGIN)
-            org.mockito.Mockito.verify(smsOtpService, org.mockito.Mockito.never()).sendCode(number, SmsVerificationCode.PURPOSE_LOGIN)
+            org.mockito.Mockito.verify(smsOtpService).requestCode(number, login, false, null)
         }
         verifyNoInteractions(emailOtpService)
     }
 
     @Test
-    fun `while the provider refuses sign-in texts an unknown number gets the e-mail fallback answer too (UIT B101)`() {
-        doctorSignedUp()
-        `when`(smsOtpService.persistNewCode(anyString(), anyString())).thenReturn("000000")
-        `when`(emailOtpService.sendCode("doc@example.com", EmailVerificationCode.PURPOSE_LOGIN)).thenReturn(true)
-        `when`(smsOtpService.sendCode(phone, SmsVerificationCode.PURPOSE_LOGIN))
-            .thenReturn(SmsOtpSendResult.Failure(SmsOtpSendFailure.SMS_PROVIDER_FAILED))
-        val doctor = send("""{"phone":"$phone"}""").andExpect(status().isOk).andReturn().response.contentAsString
-        assertEquals(doctor, send("""{"phone":"+998901110001"}""").andReturn().response.contentAsString)
-
-        // The provider works again: both answers are back to SMS.
-        `when`(smsOtpService.sendCode(phone, SmsVerificationCode.PURPOSE_LOGIN)).thenReturn(SmsOtpSendResult.Success)
-        val sms = send("""{"phone":"$phone"}""").andReturn().response.contentAsString
-        assertEquals(sms, send("""{"phone":"+998901110001"}""").andReturn().response.contentAsString)
-        assert(sms.contains("\"channel\":\"sms\"")) { sms }
-    }
-
-    @Test
     fun `past the hourly cap a doctor and an unknown number both get the use-e-mail 503 (UIT B101)`() {
         doctorSignedUp()
-        `when`(smsOtpService.sendCode(phone, SmsVerificationCode.PURPOSE_LOGIN))
-            .thenReturn(SmsOtpSendResult.Failure(SmsOtpSendFailure.SMS_SEND_LIMIT_REACHED))
+        `when`(smsOtpService.requestCode(anyString(), anyString(), anyBoolean(), any())).thenReturn(false)
         val doctor = send("""{"phone":"$phone"}""").andExpect(status().isServiceUnavailable)
             .andReturn().response.contentAsString
         val unknown = send("""{"phone":"+998901110001"}""").andExpect(status().isServiceUnavailable)

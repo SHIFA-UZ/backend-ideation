@@ -95,7 +95,7 @@ data class VerifyEmailOtpRequest(
 
 data class SendForgotPasswordOtpRequest(
     // An unknown identifier is stored to count against the hourly cap (UIT B101): no longer than an e-mail can be.
-    @field:NotBlank @field:jakarta.validation.constraints.Size(max = 254) val identifier: String,
+    @field:NotBlank @field:jakarta.validation.constraints.Size(min = 1, max = 254) val identifier: String,
     val app: String? = null
 )
 
