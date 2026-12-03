@@ -568,6 +568,31 @@ class DoctorMorningAiServiceTest {
     }
 
     @Test
+    fun `brief_patient for a named patient is not swapped for the focus patient`() {
+        val sent = ArrayList<Map<String, Any?>>()
+        `when`(execArgs()).thenAnswer {
+            @Suppress("UNCHECKED_CAST")
+            sent += it.arguments[2] as Map<String, Any?>
+            mapOf("spokenHint" to "Bobur's brief.")
+        }
+        val client = ScriptedClient().apply {
+            on("openai", toolCall("brief_patient", mapOf("patientName" to "Bobur Tursunov")))
+        }
+
+        runBlocking {
+            build(client).streamMorningAssistant(
+                doctor,
+                null,
+                listOf(AiMessageDto("user", "Give me a brief on Bobur Tursunov")),
+                OutputLanguage.EN,
+                30L,
+            ).toList()
+        }
+
+        assertEquals(listOf(mapOf<String, Any?>("patientName" to "Bobur Tursunov")), sent)
+    }
+
+    @Test
     fun `an unverified patient listing is rerouted with resolved dates, not an expression`() {
         val sent = ArrayList<Pair<String, Map<String, Any?>>>()
         `when`(execArgs()).thenAnswer {

@@ -74,7 +74,10 @@ class DoctorMorningToolDispatchTest {
         assertEquals(LocalDate.parse("2026-10-26"), tools.listingDays("from monday", doctor)?.first)
         assertEquals(LocalDate.parse("2026-10-23") to LocalDate.parse("2026-10-23"), tools.listingDays("friday", doctor))
         // Words the expression parser knows stay expressions.
-        listOf("last month", "yesterday", "this week", "next 30 days", "2026-09-01").forEach {
+        listOf(
+            "last month", "yesterday", "this week", "next 30 days", "2026-09-01",
+            "from 2026-12-10 to 2026-12-16", "friday last week", "last friday",
+        ).forEach {
             assertEquals(null, tools.listingDays(it, doctor), it)
         }
     }

@@ -1876,6 +1876,8 @@ class DoctorMorningToolService(
     internal fun listingDays(raw: String?, doctor: DoctorProfile): Pair<LocalDate, LocalDate>? {
         val zone = zoneOf(doctor)
         val t = normalizeDateToken(raw)
+        // A bounded range ("from X to Y") or a past weekday ("friday last week") is the expression parser's job.
+        if (Regex("""\b(?:to|until|till|through|and|last|previous|past)\b""").containsMatchIn(t)) return null
         if (openEndedRange(t, LocalDate.now(clock.withZone(zone)), zone) == null && weekdayFromText(t) == null) return null
         return resolveDateRange(raw, zone).let { it.start to it.endExclusive.minusDays(1) }
     }

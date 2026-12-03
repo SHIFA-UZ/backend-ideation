@@ -1621,6 +1621,9 @@ Rules:
             // Fresh search in this request wins.
             searchedPatientIds.size == 1 -> searchedPatientIds.first()
             modelPatientId != null && modelPatientId in searchedPatientIds -> modelPatientId
+            // A brief for a named patient other than the focus one resolves by name, never as the focus patient.
+            toolName == "brief_patient" && modelPatientId != focusPatientId &&
+                !(next["patientName"] as? String).isNullOrBlank() -> null
             // Otherwise pin to the chat's focus patient (last search/propose card).
             focusPatientId != null -> focusPatientId
             // Never trust a model-supplied id on its own: the model invents them (UIT B13).
