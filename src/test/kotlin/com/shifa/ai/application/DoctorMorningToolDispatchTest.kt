@@ -37,9 +37,11 @@ class DoctorMorningToolDispatchTest {
     private val toolReferences = mock(IntelligenceToolReferenceService::class.java)
     private val actions = mock(AppointmentActionService::class.java)
     private val fixedClock = Clock.fixed(Instant.parse("2026-10-20T04:00:00Z"), java.time.ZoneOffset.UTC)
+    private val briefings = mock(PatientBriefingService::class.java)
+    private val access = mock(com.shifa.patients.application.DoctorPatientAccessService::class.java)
     private val tools = DoctorMorningToolService(
         appointments,
-        mock(PatientBriefingService::class.java),
+        briefings,
         mock(com.shifa.appointments.application.PatientVisitFacts::class.java),
         mock(com.shifa.appointments.application.ClinicVisitPatterns::class.java),
         patients,
@@ -50,7 +52,42 @@ class DoctorMorningToolDispatchTest {
         bookingWorkflows,
         toolReferences,
         fixedClock,
+        access,
     )
+
+    @Test
+    fun `brief_patient on a patient outside the roster returns no card and never briefs`() {
+        `when`(access.doctorMayAccessPatient(5L, 999L)).thenReturn(false)
+
+        val result = tools.execute(doctor, "brief_patient", mapOf("patientId" to 999L))
+
+        assertEquals("Patient not found", result["error"])
+        assertEquals(null, result["cardType"])
+        assertEquals(null, result["patientId"])
+        verifyNoInteractions(briefings)
+    }
+
+    @Test
+    fun `brief_patient resolves a spoken name and names the patient on the card`() {
+        val aziza = com.shifa.patients.domain.PatientProfile(id = 77L, fullName = "Aziza Bahodirovna Karimova")
+        `when`(
+            patients.findClinicRosterScopedToDoctor(
+                5L,
+                "Aziza Bahodirovna Karimova",
+                org.springframework.data.domain.PageRequest.of(0, 8),
+            ),
+        ).thenReturn(PageImpl(listOf(aziza)))
+        `when`(access.doctorMayAccessPatient(5L, 77L)).thenReturn(true)
+        `when`(patients.findById(77L)).thenReturn(java.util.Optional.of(aziza))
+        `when`(briefings.generateBriefing(77L, 5L, "uz")).thenReturn(PatientBriefingResult("## Snapshot\n- Hypertension.", 2, 1))
+
+        val result = tools.execute(doctor, "brief_patient", mapOf("patientName" to "Aziza Bahodirovna Karimova"))
+
+        assertEquals("patient_brief", result["cardType"])
+        assertEquals(77L, result["patientId"])
+        assertEquals("Aziza Bahodirovna Karimova", result["patientName"])
+        verify(briefings).generateBriefing(77L, 5L, "uz")
+    }
 
     @Test
     fun `booking confirmation is delegated to the persistent workflow`() {
@@ -400,6 +437,7 @@ class DoctorMorningToolDispatchTest {
             bookingWorkflows,
             toolReferences,
             Clock.fixed(Instant.parse("2026-10-20T10:32:00Z"), java.time.ZoneOffset.UTC),
+            access,
         )
         val patient = com.shifa.patients.domain.PatientProfile(id = 30L, fullName = "Franco Herselman")
         val appointment = com.shifa.appointments.domain.Appointment(

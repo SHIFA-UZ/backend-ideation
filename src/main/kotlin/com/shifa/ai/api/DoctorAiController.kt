@@ -13,6 +13,7 @@ import com.shifa.ai.application.PatientVisitAiSummaryService
 import com.shifa.ai.application.TextToSpeechService
 import com.shifa.ai.application.TranscriptionPurpose
 import com.shifa.ai.application.TranscriptionService
+import com.shifa.ai.domain.PatientAiContext
 import com.shifa.ai.infrastructure.OpenAiResponsesService
 import com.shifa.appointments.application.VisitFactService
 import com.shifa.auth.domain.SubscriptionFeature
@@ -86,6 +87,14 @@ class DoctorAiController(
 
     private val log = LoggerFactory.getLogger(javaClass)
 
+    /** The patient's AI context, or null when this doctor has no link to the patient (the builder's "Patient not found"). */
+    private fun accessiblePatientContext(patientId: Long, doctorId: Long): PatientAiContext? =
+        try {
+            patientAiContextBuilder.build(patientId, doctorId)
+        } catch (e: IllegalArgumentException) {
+            null
+        }
+
     @PostMapping(
         "/stream",
         produces = [MediaType.TEXT_EVENT_STREAM_VALUE]
@@ -103,7 +112,8 @@ class DoctorAiController(
         stream {
             try {
                 val patientCtx = request.patientId?.let { patientId ->
-                    patientAiContextBuilder.build(patientId, principal.profile.id)
+                    accessiblePatientContext(patientId, principal.profile.id)
+                        ?: throw AiStreamException("VALIDATION", "Patient not found")
                 }
 
                 val fullText = StringBuilder()
@@ -239,9 +249,8 @@ class DoctorAiController(
         val emitter = SseEmitter(SSE_TIMEOUT_MS)
         stream {
             try {
-                val patientCtx = request.patientId?.let { patientId ->
-                    patientAiContextBuilder.build(patientId, principal.profile.id)
-                }
+                // A focus patient the doctor has no link to (e.g. from an old card) is no focus, not a failed turn.
+                val patientCtx = request.patientId?.let { accessiblePatientContext(it, principal.profile.id) }
                 val conversation = try {
                     request.resolvedMessages()
                 } catch (ex: IllegalArgumentException) {
@@ -254,7 +263,7 @@ class DoctorAiController(
                         patientContext = patientCtx,
                         messages = conversation,
                         language = request.language,
-                        selectedPatientId = request.patientId,
+                        selectedPatientId = request.patientId.takeIf { patientCtx != null },
                         conversationId = request.conversationId,
                     ).collect { event ->
                         if (!clientConnected) return@collect

@@ -52,6 +52,7 @@ class DoctorMorningToolService(
     private val bookingWorkflowService: IntelligenceBookingWorkflowService,
     private val toolReferenceService: IntelligenceToolReferenceService,
     private val clock: Clock,
+    private val doctorPatientAccess: com.shifa.patients.application.DoctorPatientAccessService,
 ) {
     private val timeFmt = DateTimeFormatter.ofPattern("HH:mm")
     /** Compact labels on UI cards (ok to abbreviate months). */
@@ -853,8 +854,23 @@ class DoctorMorningToolService(
 
     @Transactional(readOnly = true)
     fun briefPatient(doctor: DoctorProfile, args: Map<String, Any?>): Map<String, Any?> {
-        val patientId = (args["patientId"] as? Number)?.toLong()
-            ?: return mapOf("error" to "patientId is required")
+        val name = (args["patientName"] as? String)?.trim().orEmpty()
+        var patientId = (args["patientId"] as? Number)?.toLong()
+        if (patientId == null && name.isNotEmpty()) {
+            val found = searchPatients(doctor, mapOf("query" to name))
+            @Suppress("UNCHECKED_CAST")
+            val matches = found["matches"] as? List<Map<String, Any?>> ?: emptyList()
+            if (matches.size != 1 || found["fuzzy"] == true) return found
+            patientId = (matches.first()["patientId"] as? Number)?.toLong() ?: return found
+        }
+        // No cardType and no patientId: the app must not adopt an unknown id as the chat's focus patient.
+        if (patientId == null) {
+            return mapOf("error" to "patientId is required", "spokenHint" to "Which patient should I brief?")
+        }
+        if (!doctorPatientAccess.doctorMayAccessPatient(doctor.id, patientId)) {
+            return mapOf("error" to "Patient not found", "spokenHint" to "I couldn't find that patient in your roster.")
+        }
+        val patientName = patientProfileRepository.findById(patientId).orElse(null)?.fullName?.trim()
 
         val zone = zoneOf(doctor)
         val prior = appointmentRepository.findByPatientIdAndDoctorIdOrderByStartAtDesc(patientId, doctor.id)
@@ -873,6 +889,12 @@ class DoctorMorningToolService(
         val briefing = try {
             patientBriefingService.generateBriefing(patientId, doctor.id, "uz")
         } catch (e: Exception) {
+            LOGGER.warn(
+                "brief_patient briefing failed doctorId={} patientId={} error={}",
+                doctor.id,
+                patientId,
+                e.javaClass.simpleName,
+            )
             null
         }
 
@@ -890,7 +912,7 @@ class DoctorMorningToolService(
             null
         }
 
-        return mapOf(
+        val card = mapOf(
             "cardType" to "patient_brief",
             "patientId" to patientId,
             "lastVisit" to lastVisitSummary,
@@ -906,6 +928,7 @@ class DoctorMorningToolService(
                 visitCount = prior.size,
             ),
         )
+        return if (patientName.isNullOrEmpty()) card else card + ("patientName" to patientName)
     }
 
     @Transactional(readOnly = true)

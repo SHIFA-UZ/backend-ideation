@@ -551,6 +551,23 @@ class DoctorMorningAiServiceTest {
     }
 
     @Test
+    fun `a patientId the model invented is dropped before brief_patient runs`() {
+        val sent = ArrayList<Map<String, Any?>>()
+        `when`(execArgs()).thenAnswer {
+            @Suppress("UNCHECKED_CAST")
+            sent += it.arguments[2] as Map<String, Any?>
+            mapOf("error" to "patientId is required", "spokenHint" to "Which patient should I brief?")
+        }
+        val client = ScriptedClient().apply {
+            on("openai", toolCall("brief_patient", mapOf("patientId" to 999, "patientName" to "Aziza Karimova")))
+        }
+
+        run(build(client), "Give me a brief on Aziza Karimova")
+
+        assertEquals(listOf(mapOf<String, Any?>("patientName" to "Aziza Karimova")), sent)
+    }
+
+    @Test
     fun `spoken translation rejects gemini thinking stubs`() {
         val hint =
             "You have 4 appointments scheduled this week: Botir Wednesday at 12:00; Ali Thursday at 15:00."

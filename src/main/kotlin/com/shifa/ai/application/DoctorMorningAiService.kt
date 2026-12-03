@@ -1063,13 +1063,17 @@ Rules:
             "type" to "function",
             "function" to mapOf(
                 "name" to "brief_patient",
-                "description" to "Brief the doctor on a patient: last visit, complaints, prior plan, timeline facts.",
+                "description" to "Brief the doctor on a patient: last visit, complaints, prior plan, timeline facts. " +
+                    "Pass patientId only from a search_patients result or the focus patient; otherwise pass patientName.",
                 "parameters" to mapOf(
                     "type" to "object",
                     "properties" to mapOf(
                         "patientId" to mapOf("type" to "integer", "description" to "Patient profile id"),
+                        "patientName" to mapOf(
+                            "type" to "string",
+                            "description" to "Patient name as the doctor said it, when no patientId is known",
+                        ),
                     ),
-                    "required" to listOf("patientId"),
                 ),
             ),
         ),
@@ -1565,11 +1569,10 @@ Rules:
                 searchedPatientIds.size == 1 -> searchedPatientIds.first()
                 modelPatientId != null && modelPatientId in searchedPatientIds -> modelPatientId
                 focusPatientId != null -> focusPatientId
-                else -> modelPatientId
+                // The model invents ids; only a search in this turn or the focus patient is trusted.
+                else -> null
             }
-            if (resolvedPatientId != null) {
-                next = next + ("patientId" to resolvedPatientId)
-            }
+            next = if (resolvedPatientId != null) next + ("patientId" to resolvedPatientId) else next - "patientId"
             return next
         }
 
@@ -1615,9 +1618,11 @@ Rules:
             modelPatientId != null && modelPatientId in searchedPatientIds -> modelPatientId
             // Otherwise pin to the chat's focus patient (last search/propose card).
             focusPatientId != null -> focusPatientId
-            else -> modelPatientId
+            // Never trust a model-supplied id on its own: the model invents them (UIT B13).
+            else -> null
         }
-        if (resolvedPatientId != null && resolvedPatientId != modelPatientId) {
+        if (resolvedPatientId == null) return next - "patientId"
+        if (resolvedPatientId != modelPatientId) {
             log.info(
                 "morning_tool corrected patientId model={} -> resolved={} focus={} searched={}",
                 modelPatientId,
