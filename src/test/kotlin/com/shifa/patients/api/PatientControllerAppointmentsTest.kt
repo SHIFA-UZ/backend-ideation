@@ -121,4 +121,23 @@ class PatientControllerAppointmentsTest {
         assertEquals(Appointment.Status.CANCELLED, old.status)
         assertEquals(Appointment.CancelReason.RESCHEDULED, old.cancelReasonCode)
     }
+
+    @Test
+    fun `an empty address clears it and an omitted one keeps it (UIT B07)`() {
+        patient.address = "Old street 1"
+        patient.locationStreetAddress = "Old street 1"
+        patient.locationCity = "Tashkent"
+        val clear = com.shifa.patients.api.dto.UpdateProfileRequest(
+            firstName = null, lastName = null, birthDate = null, gender = null, address = " ", language = null,
+            photoUrl = null, latitude = null, longitude = null, locationCountry = null, locationRegion = null,
+            locationDistrict = null, locationCity = null, locationPostalCode = null, locationStreetAddress = "",
+            timeZone = null,
+        )
+
+        val saved = controller.updateProfile(principal, clear)
+
+        assertEquals(null, saved.address)
+        assertEquals(null, saved.locationStreetAddress)
+        assertEquals("Tashkent", saved.locationCity)
+    }
 }

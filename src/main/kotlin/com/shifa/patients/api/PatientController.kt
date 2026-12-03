@@ -202,7 +202,7 @@ class PatientController(
             profile.birthDate = LocalDate.parse(it)
         }
         req.gender?.let { profile.gender = it.trim().takeIf { g -> g.isNotEmpty() } }
-        req.address?.let { profile.address = it }
+        req.address?.let { profile.address = it.trim().ifEmpty { null } } // "" clears; an omitted key keeps it
         req.language?.let { profile.language = it }
         req.photoUrl?.let { profile.photoUrl = fileUrlSigner.canonical(it) } // never store a signed URL
         req.latitude?.let { profile.latitude = it }
@@ -212,7 +212,7 @@ class PatientController(
         req.locationDistrict?.let { profile.locationDistrict = it }
         req.locationCity?.let { profile.locationCity = it }
         req.locationPostalCode?.let { profile.locationPostalCode = it }
-        req.locationStreetAddress?.let { profile.locationStreetAddress = it }
+        req.locationStreetAddress?.let { profile.locationStreetAddress = it.trim().ifEmpty { null } }
         req.timeZone?.let { profile.timeZone = it.takeIf { tz -> tz.isNotBlank() } }
 
         val saved = patientProfiles.save(profile)
