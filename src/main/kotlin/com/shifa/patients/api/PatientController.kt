@@ -555,6 +555,7 @@ class PatientController(
                     paymentService.cancelOpenConsultation(old.id) // close our side of the old checkout (ask 13)
                 }
                 old.status = Appointment.Status.CANCELLED
+                old.cancelReasonCode = Appointment.CancelReason.RESCHEDULED
                 old.holdExpiresAt = null
                 appointments.save(old)
                 old

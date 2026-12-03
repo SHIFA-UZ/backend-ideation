@@ -105,7 +105,10 @@ class Appointment(
     @Column(name = "sms_reminder_sent_at")
     var smsReminderSentAt: Instant? = null,
 
-    /** Why the doctor's side cancelled (`POST /appointments/{id}/cancel`); null for other cancellations and old rows. */
+    /**
+     * Why the visit was cancelled: the doctor's side (`POST /appointments/{id}/cancel`), or RESCHEDULED when the
+     * patient moved it to another time; null for other cancellations and old rows.
+     */
     @Enumerated(EnumType.STRING)
     @Column(name = "cancel_reason_code", length = 32)
     var cancelReasonCode: CancelReason? = null,

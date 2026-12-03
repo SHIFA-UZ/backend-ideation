@@ -102,4 +102,23 @@ class PatientControllerAppointmentsTest {
 
         verify(notifications, times(2)).save(any() ?: Notification(title = "", message = "", type = Notification.Type.APPOINTMENT_CANCELLED))
     }
+
+    @Test
+    fun `the visit a patient moves away from is cancelled with reason RESCHEDULED (UIT B102)`() {
+        val old = visit(id = 40)
+        `when`(appointments.findById(40L)).thenReturn(Optional.of(old))
+
+        controller.bookAppointment(
+            principal,
+            com.shifa.patients.api.dto.BookAppointmentRequest(
+                doctorId = 9L,
+                startAt = start.plus(Duration.ofDays(1)).toString(),
+                reason = null,
+                rescheduleAppointmentId = 40L,
+            ),
+        )
+
+        assertEquals(Appointment.Status.CANCELLED, old.status)
+        assertEquals(Appointment.CancelReason.RESCHEDULED, old.cancelReasonCode)
+    }
 }
