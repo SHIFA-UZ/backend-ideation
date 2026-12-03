@@ -79,4 +79,15 @@ class Form0252PdfTest {
         val (text, _) = text(Form0252Pdf.pdf(f))
         assertTrue(text.contains("Болит ? зуб"))
     }
+
+    @Test
+    fun `the lower jaw prints its own numbers, the id as P-00077 and the gender in Uzbek`() {
+        val f = form().apply { gender = "Female" }
+        val (text, _) = text(Form0252Pdf.pdf(f))
+        listOf("48", "41", "31", "38", "P-00077", "Ayol").forEach { assertTrue(text.contains(it), "missing \"$it\" in:\n$text") }
+        assertTrue(!text.contains("Female"), "gender printed in English:\n$text")
+        // The lower number line comes after the upper one and before the lower jaw's row (П).
+        val chart = text.substringAfter(Form0252Pdf.Labels.DENTAL_CHART)
+        assertTrue(chart.indexOf("18 17") < chart.indexOf("48 47") && chart.indexOf("48 47") < chart.indexOf("П"), chart)
+    }
 }
