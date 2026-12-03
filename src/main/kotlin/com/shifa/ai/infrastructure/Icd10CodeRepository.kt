@@ -27,8 +27,8 @@ interface Icd10CodeRepository : JpaRepository<Icd10Code, String> {
           (
             -- Hard priority for code matches (first typed token with its dots, e.g. k04.5)
             CASE
-              WHEN length(trim(:qCode)) > 0 AND lower(c.code) = :qCode THEN 1000
-              WHEN length(trim(:qCode)) > 0 AND lower(c.code) LIKE (:qCode || '%') THEN 700
+              WHEN :qCode <> '' AND lower(c.code) = :qCode THEN 1000
+              WHEN :qCode <> '' AND lower(c.code) LIKE (:qCode || '%') THEN 700
               ELSE 0
             END
             +
@@ -62,7 +62,7 @@ interface Icd10CodeRepository : JpaRepository<Icd10Code, String> {
             OR lower(coalesce(c.keywords, '')) LIKE '%' || lower(trim(:qCore)) || '%'
           ))
           -- ICD code prefix from first typed token (also allows single-letter code exploration)
-          OR (length(trim(:qCode)) > 0 AND lower(c.code) LIKE (:qCode || '%'))
+          OR (:qCode <> '' AND lower(c.code) LIKE (:qCode || '%'))
           OR c.search_tsv @@ websearch_to_tsquery('simple', :qTs)
           OR similarity(c.title, :qRaw) > :simThreshold
           OR similarity(COALESCE(c.title_ru, ''), :qRaw) > :simThreshold

@@ -912,9 +912,10 @@ class DoctorMorningToolService(
             null
         }
 
-        val card = mapOf(
+        return mapOf(
             "cardType" to "patient_brief",
             "patientId" to patientId,
+            "patientName" to patientName?.ifEmpty { null },
             "lastVisit" to lastVisitSummary,
             "visitCountWithYou" to prior.size,
             "timelineFacts" to timelineLines,
@@ -928,7 +929,6 @@ class DoctorMorningToolService(
                 visitCount = prior.size,
             ),
         )
-        return if (patientName.isNullOrEmpty()) card else card + ("patientName" to patientName)
     }
 
     @Transactional(readOnly = true)

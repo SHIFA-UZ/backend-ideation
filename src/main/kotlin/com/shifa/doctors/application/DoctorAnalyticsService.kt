@@ -45,10 +45,10 @@ class DoctorAnalyticsService(
         val doctorId = doctor.id
         val (dayStart, dayEnd) = periodRange(doctor, from, to) ?: todayRange(doctor)
         val byStatus = appts.countByStatusForDoctorBetween(doctorId, dayStart, dayEnd)
-        fun count(vararg statuses: Appointment.Status) = statuses.sumOf { byStatus[it] ?: 0L }.toInt()
-        val appointmentsToday = COUNTED_STATUSES.sumOf { byStatus[it] ?: 0L }.toInt()
-        val completedToday = count(Appointment.Status.COMPLETED)
-        val cancelledToday = count(Appointment.Status.CANCELLED)
+        fun count(statuses: Iterable<Appointment.Status>) = statuses.sumOf { byStatus[it] ?: 0L }.toInt()
+        val appointmentsToday = count(COUNTED_STATUSES)
+        val completedToday = count(listOf(Appointment.Status.COMPLETED))
+        val cancelledToday = count(listOf(Appointment.Status.CANCELLED))
         val newPatientsToday = appts.countNewPatientsToday(doctorId, dayStart, dayEnd).toInt()
         return DoctorAnalyticsOverviewDto(
             appointmentsToday = appointmentsToday,
@@ -71,13 +71,9 @@ class DoctorAnalyticsService(
     ): List<AppointmentTrendPointDto> {
         val doctorId = doctor.id
         val zone = java.time.ZoneId.of(doctor.timeZone)
-        val period = periodRange(doctor, from, to) // both or neither, from <= to
+        periodRange(doctor, from, to) // validates: both or neither, from <= to
         val lastDay = to ?: LocalDate.now(zone)
-        val firstDay = if (period != null && from != null) {
-            maxOf(from, lastDay.minusDays(MAX_TREND_DAYS - 1))
-        } else {
-            lastDay.minusDays((days - 1).toLong())
-        }
+        val firstDay = from?.let { maxOf(it, lastDay.minusDays(MAX_TREND_DAYS - 1)) } ?: lastDay.minusDays(days - 1L)
         val rangeStart = firstDay.atStartOfDay(zone).toInstant()
         val rangeEnd = lastDay.plusDays(1).atStartOfDay(zone).toInstant()
         val byDate = appts.findStartTimesByDoctorIdAndStartAtBetween(doctorId, rangeStart, rangeEnd, COUNTED_STATUSES)

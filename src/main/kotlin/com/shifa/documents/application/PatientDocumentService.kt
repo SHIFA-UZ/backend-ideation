@@ -212,7 +212,9 @@ class PatientDocumentService(
 
     /** Today where the uploader lives, not on the UTC server: blank or invalid zones fall back to Asia/Tashkent. */
     private fun today(timeZone: String?): LocalDate {
-        val zone = runCatching { java.time.ZoneId.of(timeZone?.trim()) }.getOrElse { java.time.ZoneId.of("Asia/Tashkent") }
+        val zone = runCatching { java.time.ZoneId.of(timeZone?.trim()) }.getOrElse {
+            java.time.ZoneId.of(com.shifa.appointments.domain.ClinicTimeRangeResolver.DEFAULT_ZONE)
+        }
         return LocalDate.now(zone)
     }
 
@@ -269,7 +271,12 @@ class PatientDocumentService(
         )
         val persisted = docs.save(entity)
         // Chat attachments already notify as CHAT_MESSAGE; the visit summary is not news for the patient's inbox.
-        if (!isChatAttachment && !isAppointmentNote) notifyPatientOfNewDocument(persisted)
+        // The document is already stored: a failed notification must not fail the upload (a retry would duplicate it).
+        if (!isChatAttachment && !isAppointmentNote) {
+            runCatching { notifyPatientOfNewDocument(persisted) }.onFailure {
+                log.warn("new document notification failed documentId={} error={}", persisted.id, it.javaClass.simpleName)
+            }
+        }
         return toDto(persisted, uploadingDoctorId)
     }
 

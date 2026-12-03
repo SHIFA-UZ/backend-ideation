@@ -31,6 +31,7 @@ interface PatientDocumentRepository : JpaRepository<PatientDocument, Long> {
     @Query("select d.appointment.id, d.id from PatientDocument d where d.appointment.id in :appointmentIds and d.deletedAt is null")
     fun findIdPairsByAppointmentIds(@Param("appointmentIds") appointmentIds: Collection<Long>): List<Array<Any>>
 
+    /** Per appointment, the count of [findPatientAttachedByAppointmentId]: the briefing's "attached documents". */
     @Query(
         """
         SELECT d.appointment.id, COUNT(d.id) FROM PatientDocument d
@@ -38,7 +39,6 @@ interface PatientDocumentRepository : JpaRepository<PatientDocument, Long> {
         GROUP BY d.appointment.id
         """
     )
-    /** Per appointment, the count of [findPatientAttachedByAppointmentId]: the briefing's "attached documents". */
     fun countByAppointmentIds(
         @Param("appointmentIds") appointmentIds: Collection<Long>,
     ): List<Array<Any>>
