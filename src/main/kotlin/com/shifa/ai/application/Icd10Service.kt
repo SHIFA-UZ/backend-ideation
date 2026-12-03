@@ -62,6 +62,17 @@ class Icd10Service(
         return Normalizer.normalize(collapsed.lowercase(), Normalizer.Form.NFKC)
     }
 
+    /**
+     * The first typed token with its dots kept ("K04.5" -> "k04.5"), for exact and prefix code matches.
+     * [normalizeQuery] turns the dot into a space, which made every K04.x tie with K04.5 (UIT B56).
+     */
+    internal fun codeToken(qRaw: String): String =
+        Normalizer.normalize(qRaw.lowercase(), Normalizer.Form.NFKC)
+            .split(Regex("\\s+"))
+            .map { token -> token.trim { !it.isLetterOrDigit() } }
+            .firstOrNull { it.isNotEmpty() }
+            .orEmpty()
+
     private fun expandQuery(qNorm: String): String {
         if (qNorm.isBlank()) return qNorm
         val tokens = qNorm.split(" ").filter { it.isNotBlank() }
@@ -98,6 +109,7 @@ class Icd10Service(
         val rows = repo.searchRankedNative(
             qRaw = qExpanded,
             qCore = qNorm,
+            qCode = codeToken(q),
             qTs = toTsQuery(qExpanded),
             simThreshold = simThreshold,
             limit = safeLimit

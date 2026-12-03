@@ -76,6 +76,7 @@ class DiagnosisSuggestionService(
                 icdRepo.searchRankedNative(
                     qRaw = qNorm,
                     qCore = qNorm,
+                    qCode = qNorm.substringBefore(' '),
                     qTs = qNorm.take(120),
                     simThreshold = if (qNorm.length <= 3) 0.6 else 0.35,
                     limit = 20
