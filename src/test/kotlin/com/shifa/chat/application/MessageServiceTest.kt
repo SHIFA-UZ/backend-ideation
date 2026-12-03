@@ -67,6 +67,18 @@ class MessageServiceTest {
         assertEquals(listOf("read", "sent"), read.messages.map { it.status })
     }
 
+    @Test
+    fun `a doctor and a patient with the same id are both found (UIT B01)`() {
+        val otherDoctorUser = User(id = 7, passwordHash = "x")
+        `when`(users.searchByRoleAndQuery(any() ?: 0L, any() ?: Role.DOCTOR, anyString(), any() ?: unpaged)).thenReturn(listOf(otherDoctorUser))
+        `when`(doctors.findByUserId(7L)).thenReturn(Optional.of(DoctorProfile(id = 11, user = otherDoctorUser, firstName = "A", lastName = "B")))
+        `when`(patients.searchByQuery(anyString(), any() ?: unpaged)).thenReturn(listOf(patient))
+
+        val found = service.searchUsers(2L, "a")
+
+        assertEquals(listOf(true to 7L, false to 7L), found.map { it.isDoctor to it.id })
+    }
+
 
     private val unpaged = org.springframework.data.domain.Pageable.unpaged()
 }

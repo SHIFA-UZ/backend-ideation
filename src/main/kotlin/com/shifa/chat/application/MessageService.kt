@@ -363,7 +363,8 @@ class MessageService(
             )
         }
 
-        return results.distinctBy { it.id }
+        // Doctor ids are user ids and patient ids are profile ids: the same number can be one of each.
+        return results.distinctBy { it.isDoctor to it.id }
     }
 
     @Transactional(readOnly = true)
