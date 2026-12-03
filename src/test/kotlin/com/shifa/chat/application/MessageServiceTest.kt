@@ -68,6 +68,15 @@ class MessageServiceTest {
     }
 
     @Test
+    fun `reading a conversation reads its chat notifications on both sides (UIT B86)`() {
+        service.markAsRead(5L, 2L)
+        verify(notifications).markChatReadForDoctor(9L, 5L)
+
+        service.markAsReadForPatient(5L, 7L)
+        verify(notifications).markChatReadForPatient(7L, 5L)
+    }
+
+    @Test
     fun `a doctor and a patient with the same id are both found (UIT B01)`() {
         val otherDoctorUser = User(id = 7, passwordHash = "x")
         `when`(users.searchByRoleAndQuery(any() ?: 0L, any() ?: Role.DOCTOR, anyString(), any() ?: unpaged)).thenReturn(listOf(otherDoctorUser))

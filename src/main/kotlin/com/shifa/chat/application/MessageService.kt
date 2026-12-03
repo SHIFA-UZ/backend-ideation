@@ -306,6 +306,8 @@ class MessageService(
         }
 
         messageRepo.markReadForUser(conversationId, doctorUserId)
+        doctorProfileRepo.findByUserId(doctorUserId).orElse(null)?.id
+            ?.let { notificationService.markChatReadForDoctor(it, conversationId) }
     }
 
     /**
@@ -539,6 +541,7 @@ class MessageService(
         }
 
         messageRepo.markReadForPatient(conversationId, patientProfileId)
+        notificationService.markChatReadForPatient(patientProfileId, conversationId)
     }
 
     @Transactional(readOnly = true)
