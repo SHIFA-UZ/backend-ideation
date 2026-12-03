@@ -191,11 +191,13 @@ interface AppointmentRepository : JpaRepository<Appointment, Long> {
         WHERE a.doctor.id = :doctorId
           AND a.startAt >= :start
           AND a.startAt < :end
+          AND a.status IN :statuses
     """)
     fun findStartTimesByDoctorIdAndStartAtBetween(
         @Param("doctorId") doctorId: Long,
         @Param("start") start: Instant,
         @Param("end") end: Instant,
+        @Param("statuses") statuses: Collection<Appointment.Status>,
     ): List<Instant>
 
     /** All appointments for doctor in range (for grouping by date in service). */
