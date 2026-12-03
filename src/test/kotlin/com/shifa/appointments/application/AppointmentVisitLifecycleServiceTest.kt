@@ -92,8 +92,8 @@ class AppointmentVisitLifecycleServiceTest {
     }
 
     @Test
-    fun `starts a non-video visit scheduled today`() {
-        val visit = visit(start = "2026-10-16T14:00:00Z")
+    fun `starts a non-video visit from 30 minutes before it begins (UIT B71)`() {
+        val visit = visit(start = "2026-10-16T10:30:00Z")
         stubFind(visit)
         val result = service.start(doctor, visit.id)
         assertTrue(result is AppointmentVisitLifecycleService.Outcome.Ok)
@@ -110,12 +110,14 @@ class AppointmentVisitLifecycleServiceTest {
     }
 
     @Test
-    fun `refuses a visit the day after tomorrow`() {
-        val visit = visit(start = "2026-10-18T09:00:00Z")
-        stubFind(visit)
-        val result = service.start(doctor, visit.id) as AppointmentVisitLifecycleService.Outcome.Failed
-        assertEquals(Appointment.Status.CONFIRMED, visit.status)
-        assertTrue(result.message.contains("today or tomorrow"))
+    fun `refuses a visit more than 30 minutes ahead, even later today (UIT B71)`() {
+        for (start in listOf("2026-10-16T10:31:00Z", "2026-10-18T09:00:00Z")) {
+            val visit = visit(start = start)
+            stubFind(visit)
+            val result = service.start(doctor, visit.id) as AppointmentVisitLifecycleService.Outcome.Failed
+            assertEquals(Appointment.Status.CONFIRMED, visit.status)
+            assertTrue(result.message.contains("30 minutes"))
+        }
     }
 
     @Test
