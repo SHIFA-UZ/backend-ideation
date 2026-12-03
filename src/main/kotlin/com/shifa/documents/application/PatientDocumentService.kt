@@ -453,8 +453,9 @@ class PatientDocumentService(
         return linked
     }
 
+    /** The documents the patient attached to the appointment (what the briefing summarises), not the doctor's own. */
     fun listForAppointment(appointmentId: Long): List<PatientDocument> =
-        docs.findByAppointmentId(appointmentId)
+        docs.findPatientAttachedByAppointmentId(appointmentId)
 
     // ---- The door for other features (roadmap Phase 5 step 4): nothing outside `documents` touches the repository.
     // Names match the former repository calls on purpose; callers only changed the receiver.
