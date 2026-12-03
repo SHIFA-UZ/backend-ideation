@@ -23,6 +23,9 @@ import org.springframework.transaction.support.TransactionSynchronization
 import org.springframework.transaction.support.TransactionSynchronizationManager
 
 
+/** A doctor's name as the rest of the backend shows it: first name first. */
+private fun DoctorProfile.displayName() = "$firstName $lastName".trim()
+
 @Service
 class MessageService(
     private val conversationRepo: ConversationRepository,
@@ -334,7 +337,7 @@ class MessageService(
         doctorUsers.forEach { user ->
             val profile = doctorProfileRepo.findByUserId(user.id).orElse(null)
             if (profile != null) {
-                val name = "${profile.lastName} ${profile.firstName}".trim()
+                val name = profile.displayName()
                 results.add(
                     UserSearchResultDto(
                         id = user.id,
@@ -550,7 +553,7 @@ class MessageService(
         val doctors = doctorProfileRepo.searchByQuery(query)
 
         return doctors.map { profile ->
-            val name = "${profile.lastName} ${profile.firstName}".trim()
+            val name = profile.displayName()
             UserSearchResultDto(
                 id = profile.user.id,
                 name = name,
@@ -615,7 +618,7 @@ class MessageService(
                 // For doctor-to-doctor: show the OTHER doctor (not the current one)
                 val profile = profiles[otherDoctorUserId(conversation, currentDoctorId)]
                 if (profile != null) {
-                    "${profile.lastName} ${profile.firstName}".trim()
+                    profile.displayName()
                 } else {
                     "Unknown Doctor"
                 }
@@ -651,7 +654,7 @@ class MessageService(
     ): String {
         val profile = profiles[conversation.doctorUser!!.id]
         return if (profile != null) {
-            "${profile.lastName} ${profile.firstName}".trim()
+            profile.displayName()
         } else {
             "Unknown Doctor"
         }
@@ -764,7 +767,7 @@ class MessageService(
 
         val doctorName = try {
             doctorProfileRepo.findByUserId(senderDoctorUserId)
-                .map { "${it.lastName} ${it.firstName}".trim() }
+                .map { it.displayName() }
                 .orElse("Doctor")
         } catch (e: Exception) {
             log.warn("CHAT_PUSH: doctor name lookup failed: {}", e.message)

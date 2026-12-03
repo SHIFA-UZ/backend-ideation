@@ -88,6 +88,12 @@ class MessageServiceTest {
         assertEquals(listOf(true to 7L, false to 7L), found.map { it.isDoctor to it.id })
     }
 
+    @Test
+    fun `a doctor's name reads first name first (UIT B174)`() {
+        `when`(doctors.searchByQuery("ras")).thenReturn(listOf(doctor))
+
+        assertEquals("Jasur Rakhimov", service.searchDoctorsForPatient("ras").single().name)
+    }
 
     private val unpaged = org.springframework.data.domain.Pageable.unpaged()
 }
