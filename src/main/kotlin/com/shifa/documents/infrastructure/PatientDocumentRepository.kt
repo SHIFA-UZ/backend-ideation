@@ -20,7 +20,7 @@ interface PatientDocumentRepository : JpaRepository<PatientDocument, Long> {
     @Query("select d from PatientDocument d where d.appointment.id = :appointmentId and d.deletedAt is null order by d.date desc, d.id desc")
     fun findByAppointmentId(@Param("appointmentId") appointmentId: Long): List<PatientDocument>
 
-    /** The documents the patient attached to the appointment; the doctor's own (e.g. the visit summary PDF) are not. */
+    /** The documents the patient attached to the appointment, what the AI briefing reads; not the doctor's own. */
     @Query(
         "select d from PatientDocument d where d.appointment.id = :appointmentId and d.deletedAt is null " +
             "and d.uploadedByPatientProfile is not null order by d.date desc, d.id desc",
@@ -31,11 +31,14 @@ interface PatientDocumentRepository : JpaRepository<PatientDocument, Long> {
     @Query("select d.appointment.id, d.id from PatientDocument d where d.appointment.id in :appointmentIds and d.deletedAt is null")
     fun findIdPairsByAppointmentIds(@Param("appointmentIds") appointmentIds: Collection<Long>): List<Array<Any>>
 
-    /** Per appointment, the count of [findPatientAttachedByAppointmentId]: the briefing's "attached documents". */
+    /**
+     * Per appointment, the count of [findByAppointmentId]: every live attached document, the patient's and the doctor's
+     * own (the visit summary PDF counts, labelled as the doctor's by `creatorType`; UIT B60 owner decision).
+     */
     @Query(
         """
         SELECT d.appointment.id, COUNT(d.id) FROM PatientDocument d
-        WHERE d.appointment.id IN :appointmentIds AND d.deletedAt IS NULL AND d.uploadedByPatientProfile IS NOT NULL
+        WHERE d.appointment.id IN :appointmentIds AND d.deletedAt IS NULL
         GROUP BY d.appointment.id
         """
     )

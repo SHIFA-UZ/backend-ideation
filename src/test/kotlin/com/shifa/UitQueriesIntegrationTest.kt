@@ -79,7 +79,7 @@ class UitQueriesIntegrationTest {
     }
 
     @Test
-    fun `the briefing counts and lists only documents the patient attached (UIT B60)`() = rolledBack {
+    fun `the doctor's summary counts as attached, the briefing reads only the patient's documents (UIT B60)`() = rolledBack {
         val appointment = seededAppointment()
         val id = appointment.id
         fun count() = documents.countByAppointmentIds(listOf(id)).sumOf { (it[1] as Number).toInt() }
@@ -94,11 +94,12 @@ class UitQueriesIntegrationTest {
                 category = "APPOINTMENT_NOTE", appointment = appointment,
             ),
         )
-        assertEquals(before, count())
+        assertEquals(before + 1, count())
+        assertEquals(beforeListed, documents.listForAppointment(id).size)
         documents.save(
             PatientDocument(patient = patient, title = "Scan", filePath = "x/scan.pdf", uploadedByPatientProfile = patient, appointment = appointment),
         )
-        assertEquals(before + 1, count())
+        assertEquals(before + 2, count())
         assertEquals(beforeListed + 1, documents.listForAppointment(id).size)
         assertEquals(true, documents.listForAppointment(id).all { it.uploadedByPatientProfile != null })
     }

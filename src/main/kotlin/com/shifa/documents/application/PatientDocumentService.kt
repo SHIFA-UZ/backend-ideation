@@ -487,7 +487,10 @@ class PatientDocumentService(
         return linked
     }
 
-    /** The documents the patient attached to the appointment (what the briefing summarises), not the doctor's own. */
+    /**
+     * The documents the patient attached to the appointment: what the pre-visit AI briefing summarises. The doctor's own
+     * (the visit summary PDF) count as attached ([countByAppointmentIds]) but are never fed back into the briefing.
+     */
     fun listForAppointment(appointmentId: Long): List<PatientDocument> =
         docs.findPatientAttachedByAppointmentId(appointmentId)
 

@@ -89,6 +89,8 @@ support request can be matched to a backend log line.
   `IN_PROGRESS` and the app shows Continue. Returns the `AppointmentDto`; 409 `START_NOT_ALLOWED` with the reason for
   a video visit (it starts when the doctor joins the call), a cancelled, completed or no-show visit, or more than 30
   minutes before the start (UIT B71; the same window as the app's Start button). Already in progress is 200.
+- `attachmentCount` counts every live document linked to the visit, the doctor's visit summary PDF included (UIT B60);
+  each document's `creatorType` says who uploaded it. The AI briefing still reads only what the patient attached.
 
 ## 6. Known backend items that will need app work later (not in this release)
 
