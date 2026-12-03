@@ -51,10 +51,13 @@ class SmsOtpService(
     fun requestCode(phone: String, purpose: String, send: Boolean, onProviderFailure: (() -> Unit)? = null): Boolean {
         val normalized = PhoneNormalizer.normalize(phone) ?: return false
         val code = persistNewCode(normalized, purpose) ?: return false
+        // Once the code is stored: an SMS for a code the database doesn't hold yet (or rolled back) can't be verified.
         if (send) {
-            Thread.startVirtualThread {
-                runCatching { if (deliver(normalized, code, purpose) is SmsOtpSendResult.Failure) onProviderFailure?.invoke() }
-                    .onFailure { log.warn("Background SMS OTP for {}*** failed: {}", normalized.take(6), it.javaClass.simpleName) }
+            com.shifa.shared.util.afterCommit {
+                Thread.startVirtualThread {
+                    runCatching { if (deliver(normalized, code, purpose) is SmsOtpSendResult.Failure) onProviderFailure?.invoke() }
+                        .onFailure { log.warn("Background SMS OTP for {}*** failed: {}", normalized.take(6), it.javaClass.simpleName) }
+                }
             }
         }
         return true

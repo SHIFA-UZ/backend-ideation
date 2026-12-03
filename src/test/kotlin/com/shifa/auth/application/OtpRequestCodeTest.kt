@@ -9,6 +9,7 @@ import com.shifa.notifications.application.NotificationService
 import com.shifa.notifications.domain.DevSmsSendResult
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
@@ -18,6 +19,8 @@ import org.mockito.Mockito.mock
 import org.mockito.Mockito.never
 import org.mockito.Mockito.verify
 import org.mockito.Mockito.`when`
+import org.springframework.transaction.support.TransactionSynchronization
+import org.springframework.transaction.support.TransactionSynchronizationManager
 
 /**
  * UIT B101: the code requests anyone can make answer before the provider does, so a slow DevSMS or SMTP can't tell an
@@ -58,6 +61,38 @@ class OtpRequestCodeTest {
         `when`(repo.countByPhoneAndPurposeAndCreatedAtAfter(anyString(), anyString(), any() ?: java.time.OffsetDateTime.now())).thenReturn(3L)
         assertFalse(service.requestCode(phone, SmsVerificationCode.PURPOSE_LOGIN, send = false))
         assertFalse(service.requestCode(phone, SmsVerificationCode.PURPOSE_LOGIN, send = true))
+    }
+
+    @Test
+    fun `inside a transaction the sms goes out only after the commit, and never after a rollback`() {
+        val repo = mock(SmsVerificationCodeRepository::class.java)
+        val notifications = mock(NotificationService::class.java)
+        val sent = CountDownLatch(2)
+        `when`(notifications.sendSms(anyString(), anyString())).thenAnswer {
+            sent.countDown()
+            DevSmsSendResult(success = true)
+        }
+        val service = SmsOtpService(repo, notifications)
+
+        for (commit in listOf(false, true)) {
+            TransactionSynchronizationManager.initSynchronization()
+            try {
+                assertTrue(service.requestCode(phone, SmsVerificationCode.PURPOSE_LOGIN, send = true))
+                Thread.sleep(200)
+                assertEquals(2L, sent.count) // nothing before the transaction ends
+                val status = if (commit) TransactionSynchronization.STATUS_COMMITTED else TransactionSynchronization.STATUS_ROLLED_BACK
+                TransactionSynchronizationManager.getSynchronizations().forEach {
+                    if (commit) it.afterCommit()
+                    it.afterCompletion(status)
+                }
+            } finally {
+                TransactionSynchronizationManager.clearSynchronization()
+            }
+        }
+        val deadline = System.currentTimeMillis() + 5_000
+        while (sent.count > 1L && System.currentTimeMillis() < deadline) Thread.sleep(20)
+        Thread.sleep(200)
+        assertEquals(1L, sent.count) // the committed one only
     }
 
     @Test

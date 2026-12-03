@@ -385,7 +385,7 @@ class AuthController(
      */
     private fun requestSmsCode(phone: String, purpose: String, account: User?, emailPurpose: String) {
         val email = account?.email?.trim()?.lowercase()?.takeIf { it.isNotBlank() }
-        val fallback = email?.let { { emailOtpService.requestCode(it, emailPurpose, send = true); Unit } }
+        val fallback = email?.let { { requestFallbackEmailCode(it, emailPurpose) } }
         if (!smsOtpService.requestCode(phone, purpose, send = account != null, onProviderFailure = fallback)) {
             throw ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, MSG_SMS_LIMIT_USE_EMAIL)
         }
@@ -440,10 +440,20 @@ class AuthController(
                 if (!smsOtpService.requestCode(phone, smsPurpose, send = false)) {
                     throw ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS, MSG_OTP_RATE_LIMIT)
                 }
-                email?.let { emailOtpService.requestCode(it, emailPurpose, send = true) }
+                email?.let { requestFallbackEmailCode(it, emailPurpose) }
             }
         }
         return SendForgotPasswordOtpResponse(channel = "email")
+    }
+
+    /**
+     * The code for a phone request, by e-mail to the account (UIT B101): the answer is already out, so past the
+     * e-mail's hourly cap nothing goes and the "Didn't get a code?" hint is all the user sees.
+     */
+    private fun requestFallbackEmailCode(email: String, purpose: String) {
+        if (!emailOtpService.requestCode(email, purpose, send = true)) {
+            log.warn("No e-mail code for {}*** [{}]: past the hourly cap", email.take(3), purpose)
+        }
     }
 
     /** [EmailOtpService.requestCode], or 429 past the hourly cap. */
@@ -1336,10 +1346,9 @@ class AuthController(
      */
     @PostMapping("/verify-forgot-password-otp")
     fun verifyForgotPasswordOtp(@RequestBody @Valid r: VerifyForgotPasswordOtpRequest): Map<String, Boolean> {
-        val account = forgotPasswordAccount(r.email.trim())
-        // UIT B101: an unknown e-mail has its counted request under the same key, so it expires the same way.
-        val otpEmail = account?.email?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }
-            ?: r.email.trim().lowercase().takeIf { '@' in it }
+        // UIT B101: e-mail identifiers only (the apps send nothing else), keyed by what was typed: an unknown address
+        // has its counted request under the same key, so it expires the same way. A phone's code is checked at the reset.
+        val otpEmail = r.email.trim().lowercase().takeIf { '@' in it }
         val result = otpEmail?.let {
             emailOtpService.check(it, r.code.trim(), com.shifa.auth.domain.EmailVerificationCode.PURPOSE_FORGOT_PASSWORD, consume = false)
         } ?: com.shifa.auth.application.EmailOtpService.OtpCheck.INVALID

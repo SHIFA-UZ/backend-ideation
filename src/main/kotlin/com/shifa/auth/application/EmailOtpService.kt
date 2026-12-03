@@ -47,7 +47,11 @@ class EmailOtpService(
     fun requestCode(email: String, purpose: String, send: Boolean): Boolean {
         val normalized = email.trim().lowercase()
         val code = persistNewCode(normalized, purpose) ?: return false
-        if (send) Thread.startVirtualThread { runCatching { emailSender.sendOtpEmail(normalized, code, purpose) } }
+        if (send) {
+            com.shifa.shared.util.afterCommit {
+                Thread.startVirtualThread { runCatching { emailSender.sendOtpEmail(normalized, code, purpose) } }
+            }
+        }
         return true
     }
 
