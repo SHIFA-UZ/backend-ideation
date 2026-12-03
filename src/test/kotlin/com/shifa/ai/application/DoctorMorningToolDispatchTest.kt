@@ -68,6 +68,28 @@ class DoctorMorningToolDispatchTest {
     }
 
     @Test
+    fun `brief spoken line drops headings and keeps the ICD code whole`() {
+        `when`(access.doctorMayAccessPatient(5L, 30L)).thenReturn(true)
+        `when`(briefings.generateBriefing(30L, 5L, "uz")).thenReturn(
+            PatientBriefingResult(
+                "## Snapshot\n- Bobur Akmalovich Tursunov, 54 years old, is experiencing **acute bronchitis** " +
+                    "with a dry cough and low-grade fever.\n\n## Active problems\n- Acute bronchitis (J20.9)\n" +
+                    "## Last visit\n- 3 December 2026.",
+                0,
+                1,
+            ),
+        )
+
+        val hint = tools.execute(doctor, "brief_patient", mapOf("patientId" to 30L))["spokenHint"] as String
+
+        assertEquals(
+            "Bobur Akmalovich Tursunov, 54 years old, is experiencing acute bronchitis with a dry cough and " +
+                "low-grade fever. Acute bronchitis (J20.9).",
+            hint,
+        )
+    }
+
+    @Test
     fun `brief_patient resolves a spoken name and names the patient on the card`() {
         val aziza = com.shifa.patients.domain.PatientProfile(id = 77L, fullName = "Aziza Bahodirovna Karimova")
         `when`(

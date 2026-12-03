@@ -2113,14 +2113,20 @@ class DoctorMorningToolService(
     /** Pull 1–2 plain sentences from markdown briefing for TTS / spokenHint. */
     private fun spokenSummaryFromBriefing(briefing: String?): String? {
         if (briefing.isNullOrBlank()) return null
+        // Headings are dropped and each line ends a sentence, so "## Active problems" never runs into the text.
         val plain = briefing
-            .replace(Regex("""#{1,6}\s*"""), "")
+            .replace(Regex("""^\s*#{1,6}.*$""", RegexOption.MULTILINE), "")
             .replace(Regex("""\*\*?"""), "")
             .replace(Regex("""^\s*[-*]\s+""", RegexOption.MULTILINE), "")
+            .lines()
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .joinToString(" ") { if (it.last() in ".!?") it else "$it." }
             .replace(Regex("""\s+"""), " ")
             .trim()
         if (plain.length < 24) return null
-        val sentences = Regex("""[^.!?]+[.!?]""")
+        // A sentence ends at punctuation followed by a space, so "J20.9" or "37.5" stays whole.
+        val sentences = Regex(""".+?[.!?](?=\s|$)""")
             .findAll(plain)
             .map { it.value.trim() }
             .filter { it.length in 20..180 }
