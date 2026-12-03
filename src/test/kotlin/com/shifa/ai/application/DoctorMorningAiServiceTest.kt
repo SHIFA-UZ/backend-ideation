@@ -568,6 +568,30 @@ class DoctorMorningAiServiceTest {
     }
 
     @Test
+    fun `an unverified patient listing is rerouted with resolved dates, not an expression`() {
+        val sent = ArrayList<Pair<String, Map<String, Any?>>>()
+        `when`(execArgs()).thenAnswer {
+            @Suppress("UNCHECKED_CAST")
+            sent += (it.arguments[1] as String) to (it.arguments[2] as Map<String, Any?>)
+            mapOf("spokenHint" to "Bobur has one upcoming visit.")
+        }
+        `when`(tools.listingDays("upcoming", doctor)).thenReturn(LocalDate.parse("2026-10-20") to LocalDate.parse("2027-10-19"))
+        val client = ScriptedClient().apply {
+            on(
+                "openai",
+                toolCall("list_patient_appointments", mapOf("patientName" to "Bobur Akmalovich Tursunov", "date" to "upcoming")),
+            )
+        }
+
+        run(build(client), "When is Bobur Akmalovich Tursunov's next appointment?")
+
+        val (name, args) = sent.single()
+        assertEquals("query_appointment_intelligence", name)
+        assertEquals(mapOf("startDate" to "2026-10-20", "endDate" to "2027-10-19"), args["timeRange"])
+        assertEquals("Bobur Akmalovich Tursunov", (args["filters"] as Map<*, *>)["patientName"])
+    }
+
+    @Test
     fun `spoken translation rejects gemini thinking stubs`() {
         val hint =
             "You have 4 appointments scheduled this week: Botir Wednesday at 12:00; Ali Thursday at 15:00."

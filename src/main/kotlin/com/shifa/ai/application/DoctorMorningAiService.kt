@@ -715,7 +715,7 @@ class DoctorMorningAiService(
                         safeArgs["patientId"],
                     )
                     name = "query_appointment_intelligence"
-                    safeArgs = generalAppointmentListArgs(safeArgs)
+                    safeArgs = generalAppointmentListArgs(safeArgs, doctor)
                 }
                 val executionKey = name + "|" + canonicalArgs(safeArgs)
                 if (!executedKeys.add(executionKey)) {
@@ -1514,9 +1514,12 @@ Rules:
     /**
      * Turn an unverified per-patient listing into a general listing for the same period,
      * keeping a spoken patient name (if the model passed one) so the server can resolve it.
+     * The period is resolved with the listing tool's own date words ("upcoming", "from monday"),
+     * which the intelligence expression parser does not know (UIT B15).
      */
-    private fun generalAppointmentListArgs(args: Map<String, Any?>): Map<String, Any?> {
+    private fun generalAppointmentListArgs(args: Map<String, Any?>, doctor: DoctorProfile): Map<String, Any?> {
         val period = (args["date"] as? String)?.trim().orEmpty().ifEmpty { "this week" }
+        val (startDate, endDate) = morningTools.listingDays(period, doctor)
         val filters = mutableMapOf<String, Any?>(
             "statuses" to listOf("REQUESTED", "CONFIRMED", "IN_PROGRESS", "COMPLETED"),
         )
@@ -1524,7 +1527,7 @@ Rules:
         return mapOf(
             "metric" to "LIST",
             "shape" to "LIST",
-            "timeRange" to mapOf("expression" to period),
+            "timeRange" to mapOf("startDate" to startDate.toString(), "endDate" to endDate.toString()),
             "filters" to filters,
             "sort" to "START_AT_ASC",
         )
