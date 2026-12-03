@@ -210,6 +210,12 @@ class PatientDocumentService(
         return storage.getFileResource(filePath)
     }
 
+    /** Today where the uploader lives, not on the UTC server: blank or invalid zones fall back to Asia/Tashkent. */
+    private fun today(timeZone: String?): LocalDate {
+        val zone = runCatching { java.time.ZoneId.of(timeZone?.trim()) }.getOrElse { java.time.ZoneId.of("Asia/Tashkent") }
+        return LocalDate.now(zone)
+    }
+
     private fun uploadKind(isChatAttachment: Boolean) =
         if (isChatAttachment) com.shifa.shared.UploadPolicy.Kind.CHAT_ATTACHMENT else com.shifa.shared.UploadPolicy.Kind.DOCUMENT
 
@@ -249,7 +255,7 @@ class PatientDocumentService(
         }
         val entity = PatientDocument(
             title = title?.takeIf { it.isNotBlank() } ?: baseNameForFile,
-            date = date ?: LocalDate.now(),
+            date = date ?: today(doctor.timeZone),
             filePath = saved.filePathRelative,
             patient = p,
             isChatAttachment = isChatAttachment,
@@ -304,7 +310,7 @@ class PatientDocumentService(
             resolvedCategory != PatientDocumentCategory.PRE_APPOINTMENT
         val entity = PatientDocument(
             title = title?.takeIf { it.isNotBlank() } ?: baseNameForFile,
-            date = date ?: LocalDate.now(),
+            date = date ?: today(p.timeZone),
             filePath = saved.filePathRelative,
             patient = p,
             isChatAttachment = isChatAttachment,

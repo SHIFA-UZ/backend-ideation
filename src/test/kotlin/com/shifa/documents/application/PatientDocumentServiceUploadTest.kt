@@ -8,6 +8,7 @@ import com.shifa.notifications.application.NotificationService
 import com.shifa.notifications.domain.Notification
 import com.shifa.patients.domain.PatientProfile
 import java.time.LocalDate
+import java.time.ZoneId
 import java.util.Optional
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
@@ -21,7 +22,7 @@ import org.mockito.Mockito.verify
 import org.mockito.Mockito.`when`
 import org.springframework.mock.web.MockMultipartFile
 
-/** Upload side effects (UIT B88). */
+/** Upload defaults and side effects (UIT B46, B88). */
 class PatientDocumentServiceUploadTest {
 
     private val patient = PatientProfile(id = 7L, fullName = "Franco")
@@ -51,6 +52,27 @@ class PatientDocumentServiceUploadTest {
 
     private fun file() = MockMultipartFile("file", "scan.pdf", "application/pdf", byteArrayOf(1))
     private fun notification() = Notification(title = "", message = "", type = Notification.Type.GENERAL)
+
+    private fun savedDate(): LocalDate {
+        val captor = ArgumentCaptor.forClass(PatientDocument::class.java)
+        verify(docs).save(captor.capture() ?: PatientDocument())
+        return captor.value.date
+    }
+
+    // UTC+14 and UTC-11 are 25 hours apart, so their dates differ at every instant: the server's day matches at most one.
+    @Test
+    fun `a patient upload is dated with the patient's day (UIT B46)`() {
+        patient.timeZone = "Pacific/Kiritimati"
+        service.uploadByPatient(7L, file(), "Scan", date = null)
+        assertEquals(LocalDate.now(ZoneId.of("Pacific/Kiritimati")), savedDate())
+    }
+
+    @Test
+    fun `a doctor upload is dated with the doctor's day (UIT B46)`() {
+        doctor.timeZone = "Pacific/Pago_Pago"
+        service.upload(7L, 9L, file(), "Scan", date = null)
+        assertEquals(LocalDate.now(ZoneId.of("Pacific/Pago_Pago")), savedDate())
+    }
 
     @Test
     fun `a doctor upload tells the patient with a NEW_DOCUMENT notification (UIT B88)`() {
