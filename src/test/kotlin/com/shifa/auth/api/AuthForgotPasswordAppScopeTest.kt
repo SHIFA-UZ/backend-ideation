@@ -8,7 +8,9 @@ import com.shifa.auth.application.UserManagementService
 import com.shifa.auth.application.UserRoles
 import com.shifa.auth.application.UserSessions
 import com.shifa.auth.application.Users
+import com.shifa.auth.application.SmsOtpSendResult
 import com.shifa.auth.domain.EmailVerificationCode
+import com.shifa.auth.domain.SmsVerificationCode
 import com.shifa.auth.domain.Role
 import com.shifa.auth.domain.User
 import com.shifa.auth.domain.UserRole
@@ -31,8 +33,10 @@ import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Test
 import org.mockito.ArgumentMatchers.any
+import org.mockito.ArgumentMatchers.anyBoolean
 import org.mockito.ArgumentMatchers.anyString
 import org.mockito.Mockito.`when`
+import org.mockito.Mockito.never
 import org.mockito.Mockito.times
 import org.mockito.Mockito.verify
 import org.mockito.Mockito.verifyNoInteractions
@@ -119,73 +123,69 @@ class AuthForgotPasswordAppScopeTest {
     @MockitoBean
     lateinit var principalResolverService: PrincipalResolverService
 
-    @Test
-    fun `patient app forgot-password otp rejects doctor-only account`() {
-        val user = User(
-            id = 101L,
-            email = "doc-only@example.com",
-            phone = "+998901111111",
-            passwordHash = "hash",
-            role = Role.DOCTOR
-        )
-        `when`(users.findByEmailIgnoreCase("doc-only@example.com")).thenReturn(Optional.of(user))
-        `when`(userRoles.findByUserId(user.id)).thenReturn(listOf(UserRole(user = user, role = Role.DOCTOR)))
-
+    private fun sendResetCode(identifier: String, app: String) =
         mockMvc.perform(
             post("/api/auth/send-forgot-password-otp")
                 .contentType(MediaType.APPLICATION_JSON)
-                .content("""{"identifier":"doc-only@example.com","app":"patient"}""")
-        )
-            .andExpect(status().isForbidden)
-            .andExpect(content().string(containsString("No patient account found")))
+                .content("""{"identifier":"$identifier","app":"$app"}""")
+        ).andExpect(status().isOk).andReturn().response.contentAsString
 
+    private fun account(id: Long, mail: String, role: Role, enabled: Boolean = true): User {
+        val user = User(id = id, email = mail, phone = null, passwordHash = "hash", role = role, enabled = enabled)
+        `when`(users.findByEmailIgnoreCase(mail)).thenReturn(Optional.of(user))
+        `when`(userRoles.findByUserId(user.id)).thenReturn(listOf(UserRole(user = user, role = role)))
+        return user
+    }
+
+    @Test
+    fun `a reset code request answers alike for an unknown, disabled or other-app account, and sends nothing (UIT B101)`() {
+        `when`(emailOtpService.requestCode(anyString(), anyString(), anyBoolean())).thenReturn(true)
+        val doctor = account(110L, "doctor@example.com", Role.DOCTOR)
+        `when`(doctors.findByUserId(doctor.id)).thenReturn(Optional.of(DoctorProfile(user = doctor, firstName = "D", lastName = "R")))
+        val success = sendResetCode("doctor@example.com", "doctor")
+        verify(emailOtpService).requestCode("doctor@example.com", EmailVerificationCode.PURPOSE_FORGOT_PASSWORD, true)
+
+        account(101L, "doc-only@example.com", Role.DOCTOR)
+        account(102L, "patient-only@example.com", Role.PATIENT)
+        account(103L, "not-admin@example.com", Role.DOCTOR)
+        account(111L, "off@example.com", Role.DOCTOR, enabled = false)
+        for ((identifier, app) in listOf(
+            "nobody@example.com" to "doctor",
+            "doc-only@example.com" to "patient",
+            "patient-only@example.com" to "doctor",
+            "not-admin@example.com" to "admin",
+            "off@example.com" to "doctor",
+        )) {
+            assertEquals(success, sendResetCode(identifier, app), identifier)
+            // Counted against the hourly cap like a real request, but no e-mail goes out.
+            verify(emailOtpService).requestCode(identifier, EmailVerificationCode.PURPOSE_FORGOT_PASSWORD, false)
+        }
+        verify(emailOtpService, never()).sendCode(anyString(), anyString())
+    }
+
+    @Test
+    fun `an uzbek mobile number gets the reset code by sms, and an unknown one the same answer (UIT B101)`() {
+        val user = User(id = 112L, email = "p@example.com", phone = "+998905556677", passwordHash = "hash", role = Role.PATIENT)
+        `when`(users.findByPhone("+998905556677")).thenReturn(Optional.of(user))
+        `when`(smsOtpService.sendCode("+998905556677", SmsVerificationCode.PURPOSE_FORGOT_PASSWORD))
+            .thenReturn(SmsOtpSendResult.Success)
+        `when`(smsOtpService.persistNewCode(anyString(), anyString())).thenReturn("000000")
+
+        val success = sendResetCode("+998905556677", "")
+        assertEquals(success, sendResetCode("+998901112233", ""))
+        assert(success.contains("\"channel\":\"sms\"")) { success }
+        verify(smsOtpService, never()).sendCode("+998901112233", SmsVerificationCode.PURPOSE_FORGOT_PASSWORD)
+        verify(smsOtpService).persistNewCode("+998901112233", SmsVerificationCode.PURPOSE_FORGOT_PASSWORD)
         verifyNoInteractions(emailOtpService)
     }
 
     @Test
-    fun `doctor app forgot-password otp rejects patient-only account`() {
-        val user = User(
-            id = 102L,
-            email = "patient-only@example.com",
-            phone = "+998902222222",
-            passwordHash = "hash",
-            role = Role.PATIENT
-        )
-        `when`(users.findByEmailIgnoreCase("patient-only@example.com")).thenReturn(Optional.of(user))
-        `when`(userRoles.findByUserId(user.id)).thenReturn(listOf(UserRole(user = user, role = Role.PATIENT)))
-
+    fun `a reset with a code for an unknown identifier is a wrong code, not a 404 (UIT B101)`() {
         mockMvc.perform(
-            post("/api/auth/send-forgot-password-otp")
-                .contentType(MediaType.APPLICATION_JSON)
-                .content("""{"identifier":"patient-only@example.com","app":"doctor"}""")
-        )
-            .andExpect(status().isForbidden)
-            .andExpect(content().string(containsString("No doctor app access")))
-
-        verifyNoInteractions(emailOtpService)
-    }
-
-    @Test
-    fun `admin app forgot-password otp rejects non-admin account`() {
-        val user = User(
-            id = 103L,
-            email = "not-admin@example.com",
-            phone = "+998903333333",
-            passwordHash = "hash",
-            role = Role.DOCTOR
-        )
-        `when`(users.findByEmailIgnoreCase("not-admin@example.com")).thenReturn(Optional.of(user))
-        `when`(userRoles.findByUserId(user.id)).thenReturn(listOf(UserRole(user = user, role = Role.DOCTOR)))
-
-        mockMvc.perform(
-            post("/api/auth/send-forgot-password-otp")
-                .contentType(MediaType.APPLICATION_JSON)
-                .content("""{"identifier":"not-admin@example.com","app":"admin"}""")
-        )
-            .andExpect(status().isForbidden)
-            .andExpect(content().string(containsString("No admin account found")))
-
-        verifyNoInteractions(emailOtpService)
+            post("/api/auth/forgot-password-reset").contentType(MediaType.APPLICATION_JSON)
+                .content("""{"email":"nobody@example.com","emailOtp":"123456","newPassword":"NewPass1!"}"""),
+        ).andExpect(status().isUnauthorized)
+            .andExpect(content().string(containsString("Invalid or expired verification code")))
     }
 
     @Test
@@ -217,7 +217,7 @@ class AuthForgotPasswordAppScopeTest {
         )
         `when`(doctors.findByUserId(user.id)).thenReturn(Optional.of(doctorProfile))
         `when`(patients.findByUserId(user.id)).thenReturn(Optional.of(patientProfile))
-        `when`(emailOtpService.sendCode("dual-role@example.com", EmailVerificationCode.PURPOSE_FORGOT_PASSWORD))
+        `when`(emailOtpService.requestCode("dual-role@example.com", EmailVerificationCode.PURPOSE_FORGOT_PASSWORD, true))
             .thenReturn(true)
 
         mockMvc.perform(
@@ -360,7 +360,7 @@ class AuthForgotPasswordAppScopeTest {
                 .andExpect(jsonPath("$.message").value("Account is locked"))
             signIn(route, "on@example.com")
                 .andExpect(jsonPath("$.code").value("UNAUTHORIZED"))
-                .andExpect(jsonPath("$.message").value("Invalid credentials"))
+                .andExpect(jsonPath("$.message").value("Invalid credentials - password mismatch")) // the panel reads the 401 only
         }
     }
 }

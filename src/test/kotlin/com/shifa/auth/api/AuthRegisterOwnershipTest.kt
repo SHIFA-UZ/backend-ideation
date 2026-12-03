@@ -363,7 +363,8 @@ class AuthRegisterOwnershipTest {
         for (app in listOf("doctor", "patient")) {
             val wrongPassword = login(email, app)
             assert(wrongPassword == login("nobody@example.uz", app)) { wrongPassword }
-            assert(wrongPassword.contains("\"message\":\"Invalid credentials\"")) { wrongPassword }
+            // The legacy wrong-password text: patient app store builds show it as "Incorrect password…".
+            assert(wrongPassword.contains("\"message\":\"Invalid credentials - password mismatch\"")) { wrongPassword }
         }
         // The lockout still counts the known account's failures.
         verify(userManagementService, times(2)).incrementFailedLoginAttempts(7L)

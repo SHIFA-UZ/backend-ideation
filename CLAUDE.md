@@ -259,7 +259,7 @@ These rules apply to ALL code written in this project. Follow them strictly.
 - `@EnableMethodSecurity(prePostEnabled = true)` is enabled but `@PreAuthorize` is not actively used — role enforcement is route-based in `SecurityConfig`.
 - CORS: allowed origins include localhost, `*.netlify.app`, `*.vercel.app`, `*.railway.app`, `*.web.app`, `*.firebaseapp.com`, plus `frontendUrl` and `publicBaseUrl` from config. Allowed headers: `Authorization`, `Content-Type`, `Accept`, `Origin`, `X-Requested-With`. Credentials allowed. Preflight cached 1 hour.
 - Rate limit sensitive endpoints (auth, OTP) at 10 req/min per IP; the account lookups (`check-identifier`, `check-existing-doctor`, `check-existing-patient`) also at 6 req/min per IP. General API at 200 req/min per IP + per user.
-- Never reveal more than "an account exists" to an unauthenticated caller: sign-in answers an unknown identifier and a wrong password with the same 401 `Invalid credentials`, and the account lookups return no names or photos (UIT B101).
+- Never reveal more than "an account exists" to an unauthenticated caller (UIT B101): sign-in answers an unknown identifier and a wrong password with the same 401 `Invalid credentials - password mismatch`; the account lookups return no names or photos; the code requests (`send-login-otp`, `send-login-sms-otp`, `send-forgot-password-otp`) answer every identifier like a success and only count the request (`EmailOtpService.requestCode(send = false)`, `SmsOtpService.persistNewCode`) when no code may go out; their verify steps refuse a disabled, locked or wrong-role account only after a valid code.
 
 ### AI Module (`ai/`)
 

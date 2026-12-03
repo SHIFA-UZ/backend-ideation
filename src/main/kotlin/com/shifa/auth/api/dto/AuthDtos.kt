@@ -68,7 +68,7 @@ data class SendOtpChannelResponse(
     val sent: Boolean = true,
     val channel: String,
     val smsFallbackUsed: Boolean = false,
-    /** Set when an SMS sign-in code went to the account's e-mail instead: where it went, masked. */
+    /** Always null since UIT B101 (it named the account's e-mail before the code was checked); kept for old builds. */
     val emailHint: String? = null,
 )
 
@@ -94,7 +94,8 @@ data class VerifyEmailOtpRequest(
 )
 
 data class SendForgotPasswordOtpRequest(
-    @field:NotBlank val identifier: String,
+    // An unknown identifier is stored to count against the hourly cap (UIT B101): no longer than an e-mail can be.
+    @field:NotBlank @field:jakarta.validation.constraints.Size(max = 254) val identifier: String,
     val app: String? = null
 )
 
@@ -102,6 +103,7 @@ data class SendForgotPasswordOtpRequest(
  * Send a forgot-password OTP. Accepts email or phone as identifier;
  * looks up the user and sends OTP to their email address.
  */
+/** UIT B101: the same for every identifier; [channel] follows what was typed ("sms" for an Uzbek mobile number). */
 data class SendForgotPasswordOtpResponse(val sent: Boolean = true, val channel: String)
 
 data class CreatePatientForDoctorRequest(

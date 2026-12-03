@@ -25,7 +25,9 @@ class FrozenErrorMessagesTest {
         "Email already registered",
         "Email verification code required",
         "Firebase verification not configured",
-        "Invalid credentials",
+        // "Invalid credentials" and "No email address on file. Please contact support." were retired by UIT B101:
+        // sign-in sends the next one for every failure, and a password reset no longer tells accounts apart.
+        "Invalid credentials - password mismatch",
         "Invalid key",
         "Invalid or expired email verification code",
         "Invalid or expired token",
@@ -36,7 +38,6 @@ class FrozenErrorMessagesTest {
         "No account found",
         "No admin account found",
         "No doctor account found",
-        "No email address on file. Please contact support.",
         "No patient account found",
         "Not a doctor account",
         "Numeric value required",
