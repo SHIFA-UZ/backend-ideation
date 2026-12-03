@@ -148,7 +148,7 @@ class PatientBriefingService(
         val otherNotes = consultationSnapshots.filter { it.kind != ConsultationNoteText.KIND_VIDEO_SCRIBE }
 
         if (scribeNotes.isNotEmpty()) {
-            sb.append("\n--- Video consultation scribe (clinical protocol only; transcripts omitted) ---\n")
+            sb.append("\n--- Visit scribe notes (clinical protocol only; transcripts omitted) ---\n")
             sb.append("These are AI scribe notes from recorded visits. Summarize takeaways only; do not paste the protocol verbatim.\n\n")
             for (note in scribeNotes) {
                 sb.append("Scribe visit ${note.date}\n")
