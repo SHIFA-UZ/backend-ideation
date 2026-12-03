@@ -87,7 +87,8 @@ Four roles — `DOCTOR`, `PATIENT`, `ADMIN`, `CLINIC_STAFF`. Users can hold mult
 - Fallback: `anyRequest().authenticated()` (any signed-in user), so every new route gets an explicit rule
 - `/api/notifications/**`, `/api/ai/**`, `/api/video/**`, `/api/geocode/**` → any authenticated user (geocoding: 30 calls a minute per account)
 - `/api/admin/**` → ADMIN only (`GET /api/admin/metrics` is the operations read behind the admin panel's Backend health page)
-- `/api/public/**` (except `POST .../reviews`, authenticated), `/api/webhooks/**`, the public `/api/auth/*` endpoints → no auth
+- `/api/public/doctors/**` (listing, profile, locations, reviews) → any authenticated user (UIT B03)
+- the rest of `/api/public/**` (professions, clinics, legal, config: read before sign-in), `/api/webhooks/**`, the public `/api/auth/*` endpoints → no auth
 - `/actuator/health/**`, `GET /actuator/info`, `/swagger-ui/**`, `/v3/api-docs/**` → no auth
 - Static files: `/doctors/**`, `/patients/**`, `/patientdocuments/**`, `/certificates/**`, `/chat-attachments/**` → no auth, signed URLs (`/photos/**` was removed)
 

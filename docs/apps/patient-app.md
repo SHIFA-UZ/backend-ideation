@@ -51,9 +51,12 @@ The app logs out on 401. Before the cleanup PR that followed Phase 6, a token wh
 "Something went wrong" on every screen and never logged out. `JwtAuthFilter` now answers every unparsable, tampered or
 expired token with 401 and the API body (`code` `TOKEN_INVALID`, or `SESSION_EXPIRED` when only the expiry passed).
 A request without any token to a protected route is also a 401 now (`code` `UNAUTHORIZED`) instead of a 403. Public
-routes such as `GET /public/doctors` ignore a token that no longer parses or verifies and keep answering 200 (a
+routes such as `GET /public/professions` ignore a token that no longer parses or verifies and keep answering 200 (a
 revoked session is still 401 everywhere, as before). Nothing to change in the app, as long
 as it keeps treating 401 as "sign out".
+
+Since 2026-12-03 (UIT B03) `/public/doctors/**` (list, profile, locations, reviews) needs a token of any role and
+answers 401 without one. The app calls these routes only when signed in, with the token, so nothing changes for it.
 
 ## 4. API reference (`docs/kmp-spec/15-api-reference.md`) is stale in places
 

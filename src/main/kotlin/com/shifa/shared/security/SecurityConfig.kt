@@ -82,9 +82,12 @@ class SecurityConfig(
                 it.requestMatchers("/api/auth/reset-password").authenticated()
                 it.requestMatchers(HttpMethod.POST, "/api/auth/logout").authenticated() // any role and admin level
 
-                // Submitting a review needs a patient token; without this rule the handler 500s on a null principal.
-                it.requestMatchers(HttpMethod.POST, "/api/public/doctors/*/reviews").authenticated()
-                it.requestMatchers("/api/public/**").permitAll() // Public endpoints (doctor listings)
+                // Doctor listing, profile, locations and reviews need a token of any role (UIT B03: the listing carried
+                // every doctor's e-mail and phone to anyone). The patient app calls them with its token; the doctor app does
+                // not use them (its client sends no token on public/ paths, so it must stop excluding these first).
+                it.requestMatchers("/api/public/doctors/**").authenticated()
+                // Read before sign-in by the apps and the admin panel: professions, clinics, legal, config.
+                it.requestMatchers("/api/public/**").permitAll()
                 it.requestMatchers("/api/webhooks/daily").permitAll() // Daily.co webhook (signature verified)
                 it.requestMatchers("/api/webhooks/stripe").permitAll() // Stripe webhook (signature verified)
                 it.requestMatchers("/api/webhooks/click/**").permitAll() // Click Shop API (signature verified)
