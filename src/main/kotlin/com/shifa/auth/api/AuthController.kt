@@ -122,13 +122,11 @@ class AuthController(
             ?: phoneNorm?.let { users.findByPhone(it).orElse(null) }
             ?: users.findByEmailIgnoreCase(emailNorm).orElse(null)
             ?: return CheckExistingPatientResponse(found = false)
-        val patientProfile = patients.findByUserId(existingUser.id).orElse(null)
-        val fullName = patientProfile?.fullName?.takeIf { it.isNotBlank() }
-            ?: "${req.firstName.trim()} ${req.lastName.trim()}".trim()
+        // UIT B101: an unauthenticated caller learns only that the account exists: the name echoes what was typed and
+        // no photo is sent, never the profile's own data.
         return CheckExistingPatientResponse(
             found = true,
-            fullName = fullName,
-            photoUrl = patientProfile?.photoUrl?.takeIf { it.isNotBlank() },
+            fullName = "${req.firstName.trim()} ${req.lastName.trim()}".trim(),
             // Only the address the caller already typed: a phone number must not reveal the account's e-mail.
             email = existingUser.email?.takeIf { it.equals(emailNorm, ignoreCase = true) }
         )
@@ -152,13 +150,10 @@ class AuthController(
         if (!userRoles.existsByUserIdAndRole(user.id, Role.DOCTOR)) {
             throw ResponseStatusException(HttpStatus.NOT_FOUND, "No doctor account found")
         }
-        val doctorProfile = doctors.findByUserId(user.id).orElseThrow {
-            ResponseStatusException(HttpStatus.NOT_FOUND, "Doctor profile not found")
+        if (!doctors.findByUserId(user.id).isPresent) {
+            throw ResponseStatusException(HttpStatus.NOT_FOUND, "Doctor profile not found")
         }
-        return CheckExistingDoctorResponse(
-            firstName = doctorProfile.firstName,
-            lastName = doctorProfile.lastName
-        )
+        return CheckExistingDoctorResponse(firstName = emailTrimmed ?: phoneTrimmed.orEmpty(), lastName = "")
     }
 
     // ---------- Check identifier for patient app (phone/email -> doctor | patient | none) ----------
@@ -174,22 +169,13 @@ class AuthController(
             throw ResponseStatusException(HttpStatus.BAD_REQUEST, "Phone or email required")
         }
         val user = accountFor(phoneTrimmed, emailTrimmed) ?: return CheckIdentifierResponse(type = "none")
+        // UIT B101: the type only, never the holder's name. Patient app builds up to 1.2.x print firstName in the
+        // "doctor account for %s" dialog, so it carries the identifier the caller typed.
         if (userRoles.existsByUserIdAndRole(user.id, Role.DOCTOR)) {
-            val doc = doctors.findByUserId(user.id).orElse(null)
-            return CheckIdentifierResponse(
-                type = "doctor",
-                firstName = doc?.firstName,
-                lastName = doc?.lastName
-            )
+            return CheckIdentifierResponse(type = "doctor", firstName = emailTrimmed ?: phoneTrimmed)
         }
         if (userRoles.existsByUserIdAndRole(user.id, Role.PATIENT)) {
-            val pat = patients.findByUserId(user.id).orElse(null)
-            val name = pat?.fullName?.split(" ", limit = 2)
-            return CheckIdentifierResponse(
-                type = "patient",
-                firstName = name?.getOrNull(0),
-                lastName = name?.getOrNull(1)
-            )
+            return CheckIdentifierResponse(type = "patient")
         }
         return CheckIdentifierResponse(type = "none")
     }
@@ -1069,7 +1055,8 @@ class AuthController(
 				request = request
 			)
 			userManagementService.incrementFailedLoginAttempts(user.id)
-			throw ResponseStatusException(HttpStatus.UNAUTHORIZED, "Invalid credentials - password mismatch")
+			// UIT B101: the same answer as an unknown identifier (resolveUserForLogin), so sign-in can't probe accounts.
+			throw ResponseStatusException(HttpStatus.UNAUTHORIZED, "Invalid credentials")
 		}
 
 		// Log successful login
@@ -1537,6 +1524,9 @@ class AuthController(
         return org.springframework.http.ResponseEntity.noContent().build()
     }
 
+    /** A hash no password matches: an unknown identifier pays for one hash check too, so timing doesn't tell. */
+    private val unknownAccountHash by lazy { encoder.encode(java.util.UUID.randomUUID().toString()) }
+
     private fun resolveUserForLogin(username: String, request: jakarta.servlet.http.HttpServletRequest): User {
         return try {
             users.findByUsername(username).orElseGet {
@@ -1548,6 +1538,7 @@ class AuthController(
                             val clientIp = request.getHeader("X-Forwarded-For")?.split(",")?.firstOrNull()?.trim()
                                 ?: request.remoteAddr
                             log.warn("Failed login attempt (unknown identifier) from ip={} path={}", clientIp, request.servletPath)
+                            encoder.matches(username, unknownAccountHash) // as slow as a real password check
                             ResponseStatusException(HttpStatus.UNAUTHORIZED, "Invalid credentials")
                         }
                     }
@@ -1557,7 +1548,7 @@ class AuthController(
             throw e
         } catch (e: Exception) {
             log.error("Login unexpected exception: ${e.message}", e)
-            throw ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, "Login error: ${e.message}")
+            throw ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, "Login error")
         }
     }
 

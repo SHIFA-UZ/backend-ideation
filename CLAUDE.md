@@ -258,7 +258,8 @@ These rules apply to ALL code written in this project. Follow them strictly.
 - Public endpoints require explicit whitelisting in both `SecurityConfig` (via `.permitAll()`) and `JwtAuthFilter.shouldNotFilter()`.
 - `@EnableMethodSecurity(prePostEnabled = true)` is enabled but `@PreAuthorize` is not actively used — role enforcement is route-based in `SecurityConfig`.
 - CORS: allowed origins include localhost, `*.netlify.app`, `*.vercel.app`, `*.railway.app`, `*.web.app`, `*.firebaseapp.com`, plus `frontendUrl` and `publicBaseUrl` from config. Allowed headers: `Authorization`, `Content-Type`, `Accept`, `Origin`, `X-Requested-With`. Credentials allowed. Preflight cached 1 hour.
-- Rate limit sensitive endpoints (auth, OTP) at 10 req/min per IP. General API at 200 req/min per IP + per user.
+- Rate limit sensitive endpoints (auth, OTP) at 10 req/min per IP; the account lookups (`check-identifier`, `check-existing-doctor`, `check-existing-patient`) also at 6 req/min per IP. General API at 200 req/min per IP + per user.
+- Never reveal more than "an account exists" to an unauthenticated caller: sign-in answers an unknown identifier and a wrong password with the same 401 `Invalid credentials`, and the account lookups return no names or photos (UIT B101).
 
 ### AI Module (`ai/`)
 

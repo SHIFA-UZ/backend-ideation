@@ -144,6 +144,9 @@ app:
       requests-per-minute: 10
     general:
       requests-per-minute: 200
+    # check-identifier / check-existing-doctor / check-existing-patient, on top of the auth limit (UIT B101).
+    lookup:
+      requests-per-minute: 6
     # X-Forwarded-For entries appended by proxies we trust (Railway edge = 1). 0 = first entry, which the client controls.
     trusted-proxy-hops: 0
     ai:

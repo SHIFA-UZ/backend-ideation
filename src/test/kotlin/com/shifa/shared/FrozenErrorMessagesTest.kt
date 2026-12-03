@@ -26,7 +26,6 @@ class FrozenErrorMessagesTest {
         "Email verification code required",
         "Firebase verification not configured",
         "Invalid credentials",
-        "Invalid credentials - password mismatch",
         "Invalid key",
         "Invalid or expired email verification code",
         "Invalid or expired token",

@@ -24,10 +24,18 @@ import org.slf4j.LoggerFactory
 class RateLimitFilter(
     @Value("\${app.rate-limit.auth.requests-per-minute:10}") private val authLimitPerMin: Int,
     @Value("\${app.rate-limit.general.requests-per-minute:200}") private val generalLimitPerMin: Int,
+    @Value("\${app.rate-limit.lookup.requests-per-minute:6}") private val lookupLimitPerMin: Int,
     @Value("\${app.rate-limit.trusted-proxy-hops:0}") private val trustedProxyHops: Int,
 ) : OncePerRequestFilter(), Ordered {
 
     companion object {
+        /** Unauthenticated "is this phone or e-mail registered?" checks (UIT B101): a stricter limit on top of auth's. */
+        private val LOOKUP_PATHS = setOf(
+            "/api/auth/check-identifier",
+            "/api/auth/check-existing-doctor",
+            "/api/auth/check-existing-patient",
+        )
+
         /**
          * Rate-limit key for a request. With [trustedProxyHops] = 0 the first `X-Forwarded-For` entry is used
          * (legacy; the client controls it). With n > 0 the n-th entry from the end is used: that is the one
@@ -49,6 +57,7 @@ class RateLimitFilter(
 
     private val authBuckets = idleEvictingBuckets()
     private val generalBuckets = idleEvictingBuckets()
+    private val lookupBuckets = idleEvictingBuckets()
 
     private fun clientKey(request: HttpServletRequest): String =
         clientKey(request.getHeader("X-Forwarded-For"), request.remoteAddr, trustedProxyHops)
@@ -97,7 +106,9 @@ class RateLimitFilter(
         val auth = isAuthPath(path)
         val bucket = bucketFor(key, auth)
 
-        if (!bucket.tryConsume(1)) {
+        val lookupBlocked = path in LOOKUP_PATHS &&
+            !lookupBuckets.get(key) { createBucket(lookupLimitPerMin) }.tryConsume(1)
+        if (lookupBlocked || !bucket.tryConsume(1)) {
             log.warn("Rate limit exceeded for key={} path={} authPath={}", key, path, auth)
             if (log.isDebugEnabled) {
                 // DEBUG only (enabled in application-dev.yml): the right-hand end of the X-Forwarded-For chain

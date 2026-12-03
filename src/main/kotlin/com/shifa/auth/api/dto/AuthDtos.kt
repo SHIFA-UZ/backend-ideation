@@ -25,7 +25,9 @@ data class CheckExistingPatientRequest(
 
 data class CheckExistingPatientResponse(
     val found: Boolean,
+    /** The name the caller typed, never the profile's (UIT B101). */
     val fullName: String? = null,
+    /** Always null since UIT B101; kept for older doctor app builds. */
     val photoUrl: String? = null,
     val email: String? = null
 )
@@ -35,6 +37,7 @@ data class CheckExistingDoctorRequest(
     val email: String? = null
 )
 
+/** Deprecated fields (UIT B101): [firstName] echoes the e-mail or phone the caller typed, [lastName] is empty. */
 data class CheckExistingDoctorResponse(
     val firstName: String,
     val lastName: String
@@ -47,7 +50,9 @@ data class CheckIdentifierRequest(
 
 data class CheckIdentifierResponse(
     val type: String, // "doctor" | "patient" | "none"
+    /** Deprecated (UIT B101): for "doctor" the e-mail or phone the caller typed (older patient app builds print it). */
     val firstName: String? = null,
+    /** Deprecated (UIT B101): always null. */
     val lastName: String? = null
 )
 

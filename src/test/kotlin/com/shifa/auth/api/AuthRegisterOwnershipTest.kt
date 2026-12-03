@@ -21,6 +21,7 @@ import com.shifa.clinics.domain.InvitationKey
 import com.shifa.doctors.application.DoctorProfiles
 import com.shifa.doctors.domain.DoctorProfile
 import com.shifa.patients.application.PatientProfiles
+import com.shifa.patients.domain.PatientProfile
 import com.shifa.shared.security.JwtService
 import com.shifa.shared.security.PrincipalResolverService
 import java.time.Instant
@@ -30,6 +31,7 @@ import org.junit.jupiter.api.Test
 import org.mockito.ArgumentMatchers
 import org.mockito.Mockito.`when`
 import org.mockito.Mockito.never
+import org.mockito.Mockito.times
 import org.mockito.Mockito.verify
 import org.mockito.Mockito.verifyNoInteractions
 import org.springframework.beans.factory.annotation.Autowired
@@ -277,7 +279,9 @@ class AuthRegisterOwnershipTest {
         mockMvc.perform(
             post("/api/auth/check-existing-doctor").contentType(MediaType.APPLICATION_JSON)
                 .content("""{"email":"DOCTOR@example.uz"}"""),
-        ).andExpect(status().isOk).andExpect(jsonPath("$.firstName").value("Aziza"))
+        ).andExpect(status().isOk)
+            // UIT B101: not the doctor's name, only what the caller typed.
+            .andExpect(jsonPath("$.firstName").value("DOCTOR@example.uz")).andExpect(jsonPath("$.lastName").value(""))
     }
 
     private fun checkIdentifier(body: String) =
@@ -314,8 +318,55 @@ class AuthRegisterOwnershipTest {
             """{"phone":"+998900000201"}""",
         )) {
             checkIdentifier(body).andExpect(status().isOk).andExpect(jsonPath("$.type").value("doctor"))
-                .andExpect(jsonPath("$.firstName").value("Aziza"))
         }
+    }
+
+    @Test
+    fun `check-identifier names the account type only, never the holder (UIT B101)`() {
+        val doctor = existing(id = 7L).apply { phone = "+998900000201" }
+        `when`(users.findByEmailIgnoreCase(email)).thenReturn(Optional.of(doctor))
+        `when`(users.findByPhone("+998900000201")).thenReturn(Optional.of(doctor))
+        `when`(userRoles.existsByUserIdAndRole(7L, Role.DOCTOR)).thenReturn(true)
+        `when`(doctors.findByUserId(7L)).thenReturn(Optional.of(DoctorProfile(user = doctor, firstName = "Aziza", lastName = "K")))
+        // Older patient app builds print firstName in their dialog: it echoes the identifier the caller typed.
+        checkIdentifier("""{"email":"$email","phone":"+998900000201"}""").andExpect(status().isOk)
+            .andExpect(jsonPath("$.firstName").value(email)).andExpect(jsonPath("$.lastName").doesNotExist())
+        checkIdentifier("""{"phone":"+998900000201"}""").andExpect(status().isOk)
+            .andExpect(jsonPath("$.firstName").value("+998900000201"))
+
+        val patient = existing(id = 9L, mail = "patient@example.uz")
+        `when`(users.findByEmailIgnoreCase("patient@example.uz")).thenReturn(Optional.of(patient))
+        `when`(userRoles.existsByUserIdAndRole(9L, Role.PATIENT)).thenReturn(true)
+        `when`(patients.findByUserId(9L)).thenReturn(
+            Optional.of(PatientProfile(user = patient, fullName = "Dilnoza Karimova", photoUrl = "/files/p.jpg")),
+        )
+        checkIdentifier("""{"email":"patient@example.uz"}""").andExpect(status().isOk)
+            .andExpect(jsonPath("$.type").value("patient"))
+            .andExpect(jsonPath("$.firstName").doesNotExist()).andExpect(jsonPath("$.lastName").doesNotExist())
+
+        // The doctor app's lookup: neither the profile's name nor its photo.
+        mockMvc.perform(
+            post("/api/auth/check-existing-patient").contentType(MediaType.APPLICATION_JSON)
+                .content("""{"firstName":"A","lastName":"B","email":"patient@example.uz"}"""),
+        ).andExpect(status().isOk).andExpect(jsonPath("$.found").value(true))
+            .andExpect(jsonPath("$.fullName").value("A B")).andExpect(jsonPath("$.photoUrl").doesNotExist())
+    }
+
+    @Test
+    fun `sign-in answers an unknown identifier and a wrong password alike (UIT B101)`() {
+        accountByEmail(existing())
+        fun login(username: String, app: String) = mockMvc.perform(
+            post("/api/auth/login").param("app", app).contentType(MediaType.APPLICATION_JSON)
+                .content("""{"username":"$username","password":"guess"}"""),
+        ).andExpect(status().isUnauthorized).andReturn().response.contentAsString
+
+        for (app in listOf("doctor", "patient")) {
+            val wrongPassword = login(email, app)
+            assert(wrongPassword == login("nobody@example.uz", app)) { wrongPassword }
+            assert(wrongPassword.contains("\"message\":\"Invalid credentials\"")) { wrongPassword }
+        }
+        // The lockout still counts the known account's failures.
+        verify(userManagementService, times(2)).incrementFailedLoginAttempts(7L)
     }
 
     @Test
