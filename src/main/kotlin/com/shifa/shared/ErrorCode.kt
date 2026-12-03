@@ -31,6 +31,8 @@ enum class ErrorCode {
     HAS_ACTIVE_OBLIGATIONS,
     /** No-show: only for a confirmed or started visit, from its start until 24 h after its end. */
     NO_SHOW_NOT_ALLOWED,
+    /** Start: an in-person visit, confirmed or requested, from 30 minutes before its start until it is a no-show. */
+    START_NOT_ALLOWED,
     /** The doctor has no early-partner contract. */
     NO_CONTRACT,
     /** Video token: the join window has not opened yet (`joinWindow` in the body). */

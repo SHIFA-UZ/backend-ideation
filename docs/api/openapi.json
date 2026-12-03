@@ -15253,6 +15253,37 @@
         ]
       }
     },
+    "/api/appointments/{appointmentId}/start": {
+      "post": {
+        "operationId": "start",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "appointmentId",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/AppointmentDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "appointment-controller"
+        ]
+      }
+    },
     "/api/appointments/{appointmentId}/summary-document": {
       "post": {
         "operationId": "summaryDocument",

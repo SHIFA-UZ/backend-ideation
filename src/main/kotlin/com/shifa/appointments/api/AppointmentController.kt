@@ -443,6 +443,28 @@ class AppointmentController(
         return toDto(appointmentCancellationService.markNoShow(appointment, notify = body?.notify != false))
     }
 
+    /**
+     * The doctor starts an in-person visit (Start Appointment, UIT B64 / C-3): a confirmed or requested visit becomes
+     * IN_PROGRESS, so the apps offer Continue. Open from 30 minutes before its start until it is a no-show (UIT B71);
+     * 409 `START_NOT_ALLOWED` with the reason otherwise, also for a video visit (it starts when the doctor joins the
+     * call). Idempotent.
+     */
+    @PostMapping("/{appointmentId}/start")
+    @org.springframework.transaction.annotation.Transactional
+    fun start(
+        @AuthenticationPrincipal principal: Any,
+        @PathVariable appointmentId: Long,
+    ): AppointmentDto {
+        val appointment = appts.findById(appointmentId)
+            .orElseThrow { ResponseStatusException(HttpStatus.NOT_FOUND, "Appointment not found: $appointmentId") }
+        clinicAccess.assertCanAccessAppointmentResource(principal, appointment.doctor.id)
+        return when (val result = appointmentVisitLifecycleService.start(appointment.doctor, appointmentId)) {
+            is AppointmentVisitLifecycleService.Outcome.Failed ->
+                throw com.shifa.shared.CodedStatusException(HttpStatus.CONFLICT, result.message, com.shifa.shared.ErrorCode.START_NOT_ALLOWED)
+            is AppointmentVisitLifecycleService.Outcome.Ok -> toDto(result.appointment)
+        }
+    }
+
     @GetMapping("/{appointmentId}/scribe-status")
     fun getScribeStatus(
         @AuthenticationPrincipal principal: Any,
