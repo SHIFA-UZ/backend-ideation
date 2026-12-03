@@ -152,6 +152,9 @@ class Notification(
 
         /** Doctor: partner posted a progress update on a care partnership. */
         CARE_PARTNERSHIP_PROGRESS,
+
+        /** Patient: a doctor or clinic staff added a document to the patient's records (`documentId`). */
+        NEW_DOCUMENT,
     }
 
     fun isRead(): Boolean = readAt != null

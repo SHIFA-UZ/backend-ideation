@@ -22,6 +22,7 @@ class PatientDocumentService(
     private val storage: PatientDocumentStorageService,
     private val doctorProfiles: com.shifa.doctors.application.DoctorProfiles,
     private val accessGrants: DocumentAccessGrantRepository,
+    private val notificationService: com.shifa.notifications.application.NotificationService,
 ) {
     private val log = LoggerFactory.getLogger(PatientDocumentService::class.java)
 
@@ -261,7 +262,27 @@ class PatientDocumentService(
             appointment = appointment,
         )
         val persisted = docs.save(entity)
+        // Chat attachments already notify as CHAT_MESSAGE; the visit summary is not news for the patient's inbox.
+        if (!isChatAttachment && !isAppointmentNote) notifyPatientOfNewDocument(persisted)
         return toDto(persisted, uploadingDoctorId)
+    }
+
+    /** The patient's inbox row and push for a document a doctor (or staff) added to their records. */
+    private fun notifyPatientOfNewDocument(document: PatientDocument) {
+        val patient = document.patient ?: return
+        val saved = notificationService.save(
+            com.shifa.notifications.domain.Notification(
+                patient = patient,
+                doctor = null,
+                title = "New document",
+                message = "A new document was added to your records. Tap to view it.",
+                type = com.shifa.notifications.domain.Notification.Type.NEW_DOCUMENT,
+                documentId = document.id,
+                documentPatientId = patient.id,
+                documentTitle = document.title,
+            ),
+        )
+        notificationService.sendPatientNotificationAfterCommit(patient.fcmToken, saved)
     }
 
     /** Upload a document when the patient is uploading for themselves. */

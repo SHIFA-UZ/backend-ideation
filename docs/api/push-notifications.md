@@ -64,6 +64,7 @@ The inbox's `NotificationDto` has the same ids (`conversationId` and `carePartne
 | `DOCUMENT_ACCESS_REQUEST` | D, P |
 | `DOCUMENT_ACCESS_APPROVED` | D |
 | `DOCUMENT_ACCESS_REJECTED` | D |
+| `NEW_DOCUMENT` | P |
 | `GENERAL` | D (test push) |
 | `AI_SCRIBE_READY` | D |
 | `AI_VISIT_SUMMARY_READY` | P |
