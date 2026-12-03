@@ -966,11 +966,8 @@ class MessageService(
             duration = message.duration
         )
 
-        val status = when {
-            message.status != null -> message.status.name.lowercase()
-            message.isRead -> "read"
-            else -> "sent"
-        }
+        // Mark-read sets only isRead; the status column stays SENT, so isRead decides "read".
+        val status = if (message.isRead) "read" else message.status.name.lowercase()
 
         return MessageDto(
             id = message.id!!,
