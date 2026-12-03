@@ -60,6 +60,7 @@ class PatientController(
     private val paymentProperties: PaymentProperties,
     private val fileUrlSigner: com.shifa.shared.security.FileUrlSigner,
     private val currentPatient: com.shifa.patients.application.CurrentPatientResolver,
+    private val paymentSettlement: com.shifa.payments.application.AppointmentPaymentSettlement,
 ) {
 
     // -------------------- Helper --------------------
@@ -202,7 +203,7 @@ class PatientController(
             profile.birthDate = LocalDate.parse(it)
         }
         req.gender?.let { profile.gender = it.trim().takeIf { g -> g.isNotEmpty() } }
-        req.address?.let { profile.address = it }
+        req.address?.let { profile.address = it.trim().ifEmpty { null } } // "" clears; an omitted key keeps it
         req.language?.let { profile.language = it }
         req.photoUrl?.let { profile.photoUrl = fileUrlSigner.canonical(it) } // never store a signed URL
         req.latitude?.let { profile.latitude = it }
@@ -212,7 +213,7 @@ class PatientController(
         req.locationDistrict?.let { profile.locationDistrict = it }
         req.locationCity?.let { profile.locationCity = it }
         req.locationPostalCode?.let { profile.locationPostalCode = it }
-        req.locationStreetAddress?.let { profile.locationStreetAddress = it }
+        req.locationStreetAddress?.let { profile.locationStreetAddress = it.trim().ifEmpty { null } }
         req.timeZone?.let { profile.timeZone = it.takeIf { tz -> tz.isNotBlank() } }
 
         val saved = patientProfiles.save(profile)
@@ -313,10 +314,14 @@ class PatientController(
         } else if (appointment.paymentStatus == Appointment.PaymentStatus.PENDING) {
             paymentService.cancelOpenConsultation(appointment.id)
         }
+        val unpaidHold = BookingPaymentPolicy.isUnpaidHold(appointment.status, appointment.paymentStatus)
+        val doctorKnows = paymentSettlement.doctorKnowsOf(appointment)
 
         appointment.status = Appointment.Status.CANCELLED
         appointment.holdExpiresAt = null
         appointments.save(appointment)
+        // Releasing an unpaid checkout hold the doctor never saw: nobody is told it is gone (UIT B04).
+        if (!doctorKnows) return mapOf("message" to "Appointment cancelled successfully")
 
         // Notify doctor that patient cancelled the appointment.
         val doctor = appointment.doctor
@@ -330,6 +335,8 @@ class PatientController(
         )
         val savedNotif = notificationService.save(notif)
         notificationService.sendDoctorNotificationAfterCommit(doctor.fcmToken, savedNotif)
+        // A hold a reschedule announced: the doctor is told above; the patient who closed the checkout needs no push.
+        if (unpaidHold) return mapOf("message" to "Appointment cancelled successfully")
 
         // The patient gets the cancellation in their own list and as a push too (patient-app ask 7).
         val patientNotif = notificationService.save(
@@ -535,6 +542,8 @@ class PatientController(
             }
         }
 
+        // UIT B04: moving an unpaid hold the doctor never saw is a new booking to them, not a reschedule.
+        var oldKnownToDoctor = false
         val rescheduledFrom = req.rescheduleAppointmentId?.let { oldId ->
             val old = appointments.findById(oldId).orElse(null)
             if (old == null || old.patient.id != patientId) {
@@ -546,12 +555,14 @@ class PatientController(
                 if (BookingPaymentPolicy.isLocked24h(old.startAt, Instant.now())) {
                     throw ResponseStatusException(HttpStatus.CONFLICT, BookingPaymentPolicy.LOCKED_24H)
                 }
+                oldKnownToDoctor = paymentSettlement.doctorKnowsOf(old)
                 if (old.paymentStatus == Appointment.PaymentStatus.PAID) {
                     old.refundRequired = true
                 } else if (old.paymentStatus == Appointment.PaymentStatus.PENDING) {
                     paymentService.cancelOpenConsultation(old.id) // close our side of the old checkout (ask 13)
                 }
                 old.status = Appointment.Status.CANCELLED
+                old.cancelReasonCode = Appointment.CancelReason.RESCHEDULED
                 old.holdExpiresAt = null
                 appointments.save(old)
                 old
@@ -570,18 +581,33 @@ class PatientController(
         }
 
         val patientName = profile.fullName ?: "Patient"
-        val (notifTitle, notifMessage, notifType) = if (rescheduledFrom != null) {
+        val movedFrom = rescheduledFrom?.takeIf { oldKnownToDoctor }
+        val (notifTitle, notifMessage, notifType) = if (movedFrom != null) {
             val (oldDate, oldTime) = NotificationFormatting.appointmentDateTimeStrings(
-                rescheduledFrom.startAt,
+                movedFrom.startAt,
                 doctor.timeZone,
             )
             val (newDate, newTime) = NotificationFormatting.appointmentDateTimeStrings(
                 saved.startAt,
                 doctor.timeZone,
             )
+            val awaitingPayment =
+                if (saved.status == Appointment.Status.PENDING_PAYMENT) " The new time is held until the online payment goes through." else ""
+            // UIT B04: the old visit is gone, so its own row says so (in the inbox only; the reschedule row below pushes).
+            notificationService.save(
+                Notification(
+                    patient = null,
+                    doctor = doctor,
+                    title = "Appointment Cancelled",
+                    message = "Patient $patientName cancelled their appointment on $oldDate at $oldTime " +
+                        "to move it to $newDate at $newTime.$awaitingPayment",
+                    type = Notification.Type.APPOINTMENT_CANCELLED_BY_PATIENT,
+                    appointmentId = movedFrom.id,
+                ),
+            )
             Triple(
                 "Appointment Rescheduled",
-                "Patient $patientName moved their appointment from $oldDate at $oldTime to $newDate at $newTime.",
+                "Patient $patientName moved their appointment from $oldDate at $oldTime to $newDate at $newTime.$awaitingPayment",
                 Notification.Type.APPOINTMENT_RESCHEDULED_BY_PATIENT,
             )
         } else {
@@ -595,7 +621,8 @@ class PatientController(
                 Notification.Type.APPOINTMENT_BOOKED_BY_PATIENT,
             )
         }
-        if (saved.status != Appointment.Status.PENDING_PAYMENT) {
+        // A new booking waiting for payment is not news to the doctor yet; a reschedule is, because it cancelled a visit they knew.
+        if (movedFrom != null || saved.status != Appointment.Status.PENDING_PAYMENT) {
             val notif = Notification(
                 patient = null,
                 doctor = doctor,

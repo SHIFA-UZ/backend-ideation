@@ -52,7 +52,8 @@ data class BookAppointmentRequest(
     /**
      * When the patient is moving an existing booking, the id of the appointment
      * to cancel after the new one is created. Doctor gets one reschedule push
-     * instead of booked + cancelled.
+     * instead of booked + cancelled, also when the new time is an unpaid pay-now hold,
+     * plus an inbox-only cancelled row for the old time (UIT B04).
      */
     val rescheduleAppointmentId: Long? = null,
     /**

@@ -22,6 +22,7 @@ class PatientDocumentService(
     private val storage: PatientDocumentStorageService,
     private val doctorProfiles: com.shifa.doctors.application.DoctorProfiles,
     private val accessGrants: DocumentAccessGrantRepository,
+    private val notificationService: com.shifa.notifications.application.NotificationService,
 ) {
     private val log = LoggerFactory.getLogger(PatientDocumentService::class.java)
 
@@ -209,6 +210,14 @@ class PatientDocumentService(
         return storage.getFileResource(filePath)
     }
 
+    /** Today where the uploader lives, not on the UTC server: blank or invalid zones fall back to Asia/Tashkent. */
+    private fun today(timeZone: String?): LocalDate {
+        val zone = runCatching { java.time.ZoneId.of(timeZone?.trim()) }.getOrElse {
+            java.time.ZoneId.of(com.shifa.appointments.domain.ClinicTimeRangeResolver.DEFAULT_ZONE)
+        }
+        return LocalDate.now(zone)
+    }
+
     private fun uploadKind(isChatAttachment: Boolean) =
         if (isChatAttachment) com.shifa.shared.UploadPolicy.Kind.CHAT_ATTACHMENT else com.shifa.shared.UploadPolicy.Kind.DOCUMENT
 
@@ -248,7 +257,7 @@ class PatientDocumentService(
         }
         val entity = PatientDocument(
             title = title?.takeIf { it.isNotBlank() } ?: baseNameForFile,
-            date = date ?: LocalDate.now(),
+            date = date ?: today(doctor.timeZone),
             filePath = saved.filePathRelative,
             patient = p,
             isChatAttachment = isChatAttachment,
@@ -261,7 +270,32 @@ class PatientDocumentService(
             appointment = appointment,
         )
         val persisted = docs.save(entity)
+        // Chat attachments already notify as CHAT_MESSAGE; the visit summary is not news for the patient's inbox.
+        // The document is already stored: a failed notification must not fail the upload (a retry would duplicate it).
+        if (!isChatAttachment && !isAppointmentNote) {
+            runCatching { notifyPatientOfNewDocument(persisted) }.onFailure {
+                log.warn("new document notification failed documentId={} error={}", persisted.id, it.javaClass.simpleName)
+            }
+        }
         return toDto(persisted, uploadingDoctorId)
+    }
+
+    /** The patient's inbox row and push for a document a doctor (or staff) added to their records. */
+    private fun notifyPatientOfNewDocument(document: PatientDocument) {
+        val patient = document.patient ?: return
+        val saved = notificationService.save(
+            com.shifa.notifications.domain.Notification(
+                patient = patient,
+                doctor = null,
+                title = "New document",
+                message = "A new document was added to your records. Tap to view it.",
+                type = com.shifa.notifications.domain.Notification.Type.NEW_DOCUMENT,
+                documentId = document.id,
+                documentPatientId = patient.id,
+                documentTitle = document.title,
+            ),
+        )
+        notificationService.sendPatientNotificationAfterCommit(patient.fcmToken, saved)
     }
 
     /** Upload a document when the patient is uploading for themselves. */
@@ -283,7 +317,7 @@ class PatientDocumentService(
             resolvedCategory != PatientDocumentCategory.PRE_APPOINTMENT
         val entity = PatientDocument(
             title = title?.takeIf { it.isNotBlank() } ?: baseNameForFile,
-            date = date ?: LocalDate.now(),
+            date = date ?: today(p.timeZone),
             filePath = saved.filePathRelative,
             patient = p,
             isChatAttachment = isChatAttachment,
@@ -453,8 +487,12 @@ class PatientDocumentService(
         return linked
     }
 
+    /**
+     * The documents the patient attached to the appointment: what the pre-visit AI briefing summarises. The doctor's own
+     * (the visit summary PDF) count as attached ([countByAppointmentIds]) but are never fed back into the briefing.
+     */
     fun listForAppointment(appointmentId: Long): List<PatientDocument> =
-        docs.findByAppointmentId(appointmentId)
+        docs.findPatientAttachedByAppointmentId(appointmentId)
 
     // ---- The door for other features (roadmap Phase 5 step 4): nothing outside `documents` touches the repository.
     // Names match the former repository calls on purpose; callers only changed the receiver.

@@ -43,14 +43,17 @@ object BookingPaymentPolicy {
             status == Appointment.Status.PENDING_PAYMENT
     }
 
+    /** A pay-now slot held during checkout and not paid: the doctor has not been told about it yet. */
+    fun isUnpaidHold(status: Appointment.Status, paymentStatus: Appointment.PaymentStatus): Boolean =
+        status == Appointment.Status.PENDING_PAYMENT && paymentStatus != Appointment.PaymentStatus.PAID
+
     /**
-     * Cancelling follows [canPatientChange], except that an unpaid hold (PENDING_PAYMENT, not PAID) can always be
+     * Cancelling follows [canPatientChange], except that an unpaid hold ([isUnpaidHold]) can always be
      * released: the patient who closes the checkout should not be stuck with a booking for the next 15 minutes
      * just because the visit is within 24 hours.
      */
     fun canPatientCancel(status: Appointment.Status, paymentStatus: Appointment.PaymentStatus, locked: Boolean): Boolean =
-        (status == Appointment.Status.PENDING_PAYMENT && paymentStatus != Appointment.PaymentStatus.PAID) ||
-            canPatientChange(status, locked)
+        isUnpaidHold(status, paymentStatus) || canPatientChange(status, locked)
 
     fun readyProviders(
         configured: List<PaymentGatewayCode>,

@@ -67,4 +67,32 @@ class TranscriptionServiceLanguageParamTest {
         org.junit.jupiter.api.Assertions.assertFalse(svc.shouldUseGeminiStt("ru", TranscriptionPurpose.VOICE_UPLOAD))
         org.junit.jupiter.api.Assertions.assertFalse(svc.shouldUseGeminiStt("uz", TranscriptionPurpose.SCRIBE_PIPELINE))
     }
+
+    @Test
+    fun `silence comes back as an empty transcript, not a placeholder question`() {
+        val gemini = org.mockito.Mockito.mock(com.shifa.ai.infrastructure.GeminiSpeechClient::class.java)
+        org.mockito.Mockito.`when`(gemini.isAvailable()).thenReturn(true)
+        org.mockito.Mockito.`when`(
+            gemini.transcribe(
+                org.mockito.ArgumentMatchers.any(java.io.File::class.java) ?: java.io.File("x"),
+                org.mockito.ArgumentMatchers.anyString(),
+                org.mockito.ArgumentMatchers.nullable(String::class.java),
+            ),
+        ).thenReturn(com.shifa.ai.infrastructure.GeminiSpeechClient.Transcription("  ", "uz"))
+        val svc = TranscriptionService(
+            OpenAiProperties().apply {
+                apiKey = "test-key"
+                projectId = "test-project"
+                model = "gpt-4o-mini"
+            },
+            gemini,
+        )
+        val audio = java.nio.file.Files.createTempFile("silence", ".m4a")
+        try {
+            // UIT B104: the patient app sent "(No speech detected)" as the user's question.
+            assertEquals("", svc.transcribe(audio, "uz", TranscriptionPurpose.VOICE_UPLOAD).transcript.trim())
+        } finally {
+            java.nio.file.Files.deleteIfExists(audio)
+        }
+    }
 }

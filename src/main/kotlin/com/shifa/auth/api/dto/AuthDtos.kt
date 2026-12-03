@@ -25,7 +25,9 @@ data class CheckExistingPatientRequest(
 
 data class CheckExistingPatientResponse(
     val found: Boolean,
+    /** The name the caller typed, never the profile's (UIT B101). */
     val fullName: String? = null,
+    /** Always null since UIT B101; kept for older doctor app builds. */
     val photoUrl: String? = null,
     val email: String? = null
 )
@@ -35,6 +37,7 @@ data class CheckExistingDoctorRequest(
     val email: String? = null
 )
 
+/** Deprecated fields (UIT B101): [firstName] echoes the e-mail or phone the caller typed, [lastName] is empty. */
 data class CheckExistingDoctorResponse(
     val firstName: String,
     val lastName: String
@@ -47,7 +50,9 @@ data class CheckIdentifierRequest(
 
 data class CheckIdentifierResponse(
     val type: String, // "doctor" | "patient" | "none"
+    /** Deprecated (UIT B101): for "doctor" the e-mail or phone the caller typed (older patient app builds print it). */
     val firstName: String? = null,
+    /** Deprecated (UIT B101): always null. */
     val lastName: String? = null
 )
 
@@ -63,7 +68,7 @@ data class SendOtpChannelResponse(
     val sent: Boolean = true,
     val channel: String,
     val smsFallbackUsed: Boolean = false,
-    /** Set when an SMS sign-in code went to the account's e-mail instead: where it went, masked. */
+    /** Always null since UIT B101 (it named the account's e-mail before the code was checked); kept for old builds. */
     val emailHint: String? = null,
 )
 
@@ -89,7 +94,8 @@ data class VerifyEmailOtpRequest(
 )
 
 data class SendForgotPasswordOtpRequest(
-    @field:NotBlank val identifier: String,
+    // An unknown identifier is stored to count against the hourly cap (UIT B101): no longer than an e-mail can be.
+    @field:NotBlank @field:jakarta.validation.constraints.Size(min = 1, max = 254) val identifier: String,
     val app: String? = null
 )
 
@@ -97,6 +103,7 @@ data class SendForgotPasswordOtpRequest(
  * Send a forgot-password OTP. Accepts email or phone as identifier;
  * looks up the user and sends OTP to their email address.
  */
+/** UIT B101: the same for every identifier; [channel] follows what was typed ("sms" for an Uzbek mobile number). */
 data class SendForgotPasswordOtpResponse(val sent: Boolean = true, val channel: String)
 
 data class CreatePatientForDoctorRequest(

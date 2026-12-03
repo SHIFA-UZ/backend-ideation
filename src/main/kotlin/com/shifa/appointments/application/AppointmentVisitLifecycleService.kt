@@ -20,8 +20,6 @@ import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import java.time.Clock
 import java.time.Duration
-import java.time.Instant
-import java.time.LocalDate
 import java.time.ZoneId
 
 /**
@@ -66,13 +64,6 @@ class AppointmentVisitLifecycleService(
     internal fun isVideo(appointment: Appointment): Boolean =
         appointment.location.lowercase().contains("video")
 
-    internal fun zoneOf(doctor: DoctorProfile): ZoneId =
-        try {
-            ZoneId.of(doctor.timeZone.ifBlank { "Asia/Tashkent" })
-        } catch (_: Exception) {
-            ZoneId.of("Asia/Tashkent")
-        }
-
     /**
      * Never-opened visits more than 24 hours past their start become [Appointment.Status.NO_SHOW].
      * Opened means status is already [IN_PROGRESS] or [COMPLETED].
@@ -110,8 +101,8 @@ class AppointmentVisitLifecycleService(
         if (appointment.startAt.isBefore(now.minus(NO_SHOW_AFTER))) {
             return "That visit was more than 24 hours ago and was never opened, so it is a no-show."
         }
-        if (!isWithinStartWindow(appointment, doctor, now)) {
-            return "I can only start a non-video visit for today or tomorrow, or within 24 hours after its start."
+        if (now.isBefore(appointment.startAt.minus(START_EARLY))) {
+            return "I can start a visit in person from 30 minutes before it begins."
         }
         return null
     }
@@ -439,18 +430,6 @@ class AppointmentVisitLifecycleService(
         )
     }
 
-    private fun isWithinStartWindow(appointment: Appointment, doctor: DoctorProfile, now: Instant): Boolean {
-        if (!appointment.startAt.isBefore(now.minus(NO_SHOW_AFTER)) &&
-            !appointment.startAt.isAfter(now)
-        ) {
-            return true
-        }
-        val zone = zoneOf(doctor)
-        val startDay = appointment.startAt.atZone(zone).toLocalDate()
-        val today = LocalDate.now(clock.withZone(zone))
-        return startDay == today || startDay == today.plusDays(1)
-    }
-
     private fun loadOwned(doctor: DoctorProfile, appointmentId: Long): Appointment? {
         val appointment = appointments.findByIdForUpdate(appointmentId).orElse(null) ?: return null
         if (appointment.doctor.id != doctor.id) return null
@@ -459,6 +438,9 @@ class AppointmentVisitLifecycleService(
 
     companion object {
         val NO_SHOW_AFTER: Duration = Duration.ofHours(24)
+
+        /** An in-person visit may start this long before its start time; the doctor app's Start button agrees (UIT B71). */
+        val START_EARLY: Duration = Duration.ofMinutes(30)
         const val MAX_NOTE_CHARS = 20000
     }
 }

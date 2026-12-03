@@ -715,7 +715,7 @@ class DoctorMorningAiService(
                         safeArgs["patientId"],
                     )
                     name = "query_appointment_intelligence"
-                    safeArgs = generalAppointmentListArgs(safeArgs)
+                    safeArgs = generalAppointmentListArgs(safeArgs, doctor)
                 }
                 val executionKey = name + "|" + canonicalArgs(safeArgs)
                 if (!executedKeys.add(executionKey)) {
@@ -1063,13 +1063,17 @@ Rules:
             "type" to "function",
             "function" to mapOf(
                 "name" to "brief_patient",
-                "description" to "Brief the doctor on a patient: last visit, complaints, prior plan, timeline facts.",
+                "description" to "Brief the doctor on a patient: last visit, complaints, prior plan, timeline facts. " +
+                    "Pass patientId only from a search_patients result or the focus patient; otherwise pass patientName.",
                 "parameters" to mapOf(
                     "type" to "object",
                     "properties" to mapOf(
                         "patientId" to mapOf("type" to "integer", "description" to "Patient profile id"),
+                        "patientName" to mapOf(
+                            "type" to "string",
+                            "description" to "Patient name as the doctor said it, when no patientId is known",
+                        ),
                     ),
-                    "required" to listOf("patientId"),
                 ),
             ),
         ),
@@ -1510,9 +1514,14 @@ Rules:
     /**
      * Turn an unverified per-patient listing into a general listing for the same period,
      * keeping a spoken patient name (if the model passed one) so the server can resolve it.
+     * Date words the intelligence expression parser does not know ("upcoming", "from monday", "friday")
+     * are resolved to explicit days by the listing tool; everything else stays an expression (UIT B15).
      */
-    private fun generalAppointmentListArgs(args: Map<String, Any?>): Map<String, Any?> {
+    private fun generalAppointmentListArgs(args: Map<String, Any?>, doctor: DoctorProfile): Map<String, Any?> {
         val period = (args["date"] as? String)?.trim().orEmpty().ifEmpty { "this week" }
+        val timeRange = morningTools.listingDays(period, doctor)
+            ?.let { (startDate, endDate) -> mapOf("startDate" to startDate.toString(), "endDate" to endDate.toString()) }
+            ?: mapOf("expression" to period)
         val filters = mutableMapOf<String, Any?>(
             "statuses" to listOf("REQUESTED", "CONFIRMED", "IN_PROGRESS", "COMPLETED"),
         )
@@ -1520,7 +1529,7 @@ Rules:
         return mapOf(
             "metric" to "LIST",
             "shape" to "LIST",
-            "timeRange" to mapOf("expression" to period),
+            "timeRange" to timeRange,
             "filters" to filters,
             "sort" to "START_AT_ASC",
         )
@@ -1565,11 +1574,10 @@ Rules:
                 searchedPatientIds.size == 1 -> searchedPatientIds.first()
                 modelPatientId != null && modelPatientId in searchedPatientIds -> modelPatientId
                 focusPatientId != null -> focusPatientId
-                else -> modelPatientId
+                // The model invents ids; only a search in this turn or the focus patient is trusted.
+                else -> null
             }
-            if (resolvedPatientId != null) {
-                next = next + ("patientId" to resolvedPatientId)
-            }
+            next = if (resolvedPatientId != null) next + ("patientId" to resolvedPatientId) else next - "patientId"
             return next
         }
 
@@ -1613,11 +1621,16 @@ Rules:
             // Fresh search in this request wins.
             searchedPatientIds.size == 1 -> searchedPatientIds.first()
             modelPatientId != null && modelPatientId in searchedPatientIds -> modelPatientId
+            // A brief for a named patient other than the focus one resolves by name, never as the focus patient.
+            toolName == "brief_patient" && modelPatientId != focusPatientId &&
+                !(next["patientName"] as? String).isNullOrBlank() -> null
             // Otherwise pin to the chat's focus patient (last search/propose card).
             focusPatientId != null -> focusPatientId
-            else -> modelPatientId
+            // Never trust a model-supplied id on its own: the model invents them (UIT B13).
+            else -> null
         }
-        if (resolvedPatientId != null && resolvedPatientId != modelPatientId) {
+        if (resolvedPatientId == null) return next - "patientId"
+        if (resolvedPatientId != modelPatientId) {
             log.info(
                 "morning_tool corrected patientId model={} -> resolved={} focus={} searched={}",
                 modelPatientId,

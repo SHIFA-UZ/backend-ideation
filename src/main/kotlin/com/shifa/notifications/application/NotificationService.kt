@@ -39,6 +39,13 @@ class NotificationService(
         notifications.existsByPatient_IdAndAppointmentIdAndType(patientId, appointmentId, type)
     fun alreadyNotifiedDoctor(doctorId: Long, appointmentId: Long, type: Notification.Type): Boolean =
         notifications.existsByDoctor_IdAndAppointmentIdAndType(doctorId, appointmentId, type)
+    /** Reading a conversation reads its chat-message notifications too (they are one row per message). */
+    @Transactional
+    fun markChatReadForDoctor(doctorId: Long, conversationId: Long): Int =
+        notifications.markChatReadForDoctor(doctorId, conversationId, java.time.Instant.now())
+    @Transactional
+    fun markChatReadForPatient(patientId: Long, conversationId: Long): Int =
+        notifications.markChatReadForPatient(patientId, conversationId, java.time.Instant.now())
 
     // --- push
     fun sendPatientNotification(fcmToken: String?, notification: Notification, extraData: Map<String, String> = emptyMap()): Boolean =

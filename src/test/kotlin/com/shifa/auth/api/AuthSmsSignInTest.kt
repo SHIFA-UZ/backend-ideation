@@ -35,6 +35,9 @@ import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Test
 import org.mockito.ArgumentMatchers.any
 import org.mockito.ArgumentMatchers.anyString
+import org.mockito.ArgumentMatchers.eq
+import org.mockito.ArgumentMatchers.anyBoolean
+import org.mockito.ArgumentCaptor
 import org.mockito.Mockito.`when`
 import org.mockito.Mockito.verifyNoInteractions
 import org.springframework.beans.factory.annotation.Autowired
@@ -138,37 +141,129 @@ class AuthSmsSignInTest {
                 .content("""{"phone":"+998 90 123 45 67","code":"$code"}"""),
         )
 
+    private val login = SmsVerificationCode.PURPOSE_LOGIN
+
+    private fun smsCodesAccepted() {
+        `when`(smsOtpService.requestCode(anyString(), anyString(), anyBoolean(), any())).thenReturn(true)
+    }
+
     @Test
-    fun `a doctor's number gets the sign-in code by sms`() {
+    fun `a doctor's number gets the sign-in code by sms, and the provider's refusal falls back to e-mail off the request`() {
         doctorSignedUp()
-        `when`(smsOtpService.sendCode(phone, SmsVerificationCode.PURPOSE_LOGIN)).thenReturn(SmsOtpSendResult.Success)
+        smsCodesAccepted()
+        `when`(emailOtpService.requestCode(anyString(), anyString(), anyBoolean())).thenReturn(true)
 
         send("""{"phone":"+998 90 123 45 67"}""")
             .andExpect(status().isOk)
             .andExpect(jsonPath("$.channel").value("sms"))
+            .andExpect(jsonPath("$.emailHint").doesNotExist())
+        @Suppress("UNCHECKED_CAST")
+        val fallback = ArgumentCaptor.forClass(Function0::class.java) as ArgumentCaptor<() -> Unit>
+        org.mockito.Mockito.verify(smsOtpService).requestCode(eq(phone) ?: "", eq(login) ?: "", eq(true), fallback.capture())
+        verifyNoInteractions(emailOtpService)
+
+        // What runs in the background when DevSMS refuses the text: the code goes to the account's e-mail.
+        fallback.value.invoke()
+        org.mockito.Mockito.verify(emailOtpService).requestCode("doc@example.com", EmailVerificationCode.PURPOSE_LOGIN, true)
+    }
+
+    @Test
+    fun `an unknown, locked, disabled or patient-only number gets a doctor's answer and no sms (UIT B101)`() {
+        doctorSignedUp()
+        smsCodesAccepted()
+        val success = send("""{"phone":"$phone"}""").andExpect(status().isOk).andReturn().response.contentAsString
+
+        val others = listOf(
+            "+998901110001" to null,
+            "+998901110002" to User(id = 21L, phone = "+998901110002", passwordHash = "h", role = Role.DOCTOR, enabled = false),
+            "+998901110003" to User(
+                id = 22L, phone = "+998901110003", passwordHash = "h", role = Role.DOCTOR,
+                lockedUntil = OffsetDateTime.now().plusMinutes(30),
+            ),
+            "+998901110004" to User(id = 23L, phone = "+998901110004", passwordHash = "h", role = Role.PATIENT),
+        )
+        for ((number, account) in others) {
+            account?.let {
+                `when`(users.findByPhone(number)).thenReturn(Optional.of(it))
+                `when`(userRoles.existsByUserIdAndRole(it.id, Role.DOCTOR)).thenReturn(it.role == Role.DOCTOR)
+            }
+            val body = send("""{"phone":"$number"}""").andExpect(status().isOk).andReturn().response.contentAsString
+            assertEquals(success, body, number)
+            // Counted against the hourly cap like a real send, but nothing goes out.
+            org.mockito.Mockito.verify(smsOtpService).requestCode(number, login, false, null)
+        }
         verifyNoInteractions(emailOtpService)
     }
 
     @Test
-    fun `when the sms can't go out the code goes to the account's e-mail, masked`() {
+    fun `past the hourly cap a doctor and an unknown number both get the use-e-mail 503 (UIT B101)`() {
         doctorSignedUp()
-        `when`(smsOtpService.sendCode(phone, SmsVerificationCode.PURPOSE_LOGIN))
-            .thenReturn(SmsOtpSendResult.Failure(SmsOtpSendFailure.SMS_PROVIDER_FAILED))
-        `when`(emailOtpService.sendCode("doc@example.com", EmailVerificationCode.PURPOSE_LOGIN)).thenReturn(true)
-
-        send("""{"phone":"$phone"}""")
-            .andExpect(status().isOk)
-            .andExpect(jsonPath("$.channel").value("email"))
-            .andExpect(jsonPath("$.smsFallbackUsed").value(true))
-            .andExpect(jsonPath("$.emailHint").value("d***@example.com"))
+        `when`(smsOtpService.requestCode(anyString(), anyString(), anyBoolean(), any())).thenReturn(false)
+        val doctor = send("""{"phone":"$phone"}""").andExpect(status().isServiceUnavailable)
+            .andReturn().response.contentAsString
+        val unknown = send("""{"phone":"+998901110001"}""").andExpect(status().isServiceUnavailable)
+            .andReturn().response.contentAsString
+        assertEquals(doctor, unknown)
+        verifyNoInteractions(emailOtpService)
     }
 
     @Test
-    fun `an unknown number is not found and nothing is sent`() {
-        `when`(users.findByPhone(anyString())).thenReturn(Optional.empty())
+    fun `a locked doctor's right code is refused only after the code (UIT B101)`() {
+        doctorSignedUp()
+        user.lockedUntil = OffsetDateTime.now().plusMinutes(30)
+        `when`(smsOtpService.verify(phone, "123456", SmsVerificationCode.PURPOSE_LOGIN)).thenReturn(true)
 
-        send("""{"phone":"$phone"}""").andExpect(status().isNotFound)
-        verifyNoInteractions(smsOtpService)
+        verify("000000").andExpect(status().isUnauthorized)
+        verify("123456").andExpect(status().isForbidden).andExpect(content().string(containsString("Account is locked")))
+        verifyNoInteractions(jwt, userSessions)
+    }
+
+    private fun sendEmailCode(email: String) =
+        mockMvc.perform(
+            post("/api/auth/send-login-otp").contentType(MediaType.APPLICATION_JSON).content("""{"email":"$email"}"""),
+        ).andExpect(status().isOk).andReturn().response.contentAsString
+
+    @Test
+    fun `the e-mail sign-in code answers alike for every address, and only a doctor gets one (UIT B101)`() {
+        `when`(emailOtpService.requestCode(anyString(), anyString(), org.mockito.ArgumentMatchers.anyBoolean())).thenReturn(true)
+        `when`(users.findByEmail("doc@example.com")).thenReturn(Optional.of(user))
+        `when`(userRoles.existsByUserIdAndRole(user.id, Role.DOCTOR)).thenReturn(true)
+        val success = sendEmailCode("doc@example.com")
+        org.mockito.Mockito.verify(emailOtpService).requestCode("doc@example.com", EmailVerificationCode.PURPOSE_LOGIN, true)
+
+        val others = listOf(
+            User(id = 31L, email = "off@example.com", passwordHash = "h", role = Role.DOCTOR, enabled = false),
+            User(id = 32L, email = "locked@example.com", passwordHash = "h", role = Role.DOCTOR, lockedUntil = OffsetDateTime.now().plusMinutes(30)),
+            User(id = 33L, email = "patient@example.com", passwordHash = "h", role = Role.PATIENT),
+        )
+        others.forEach {
+            `when`(users.findByEmail(it.email.orEmpty())).thenReturn(Optional.of(it))
+            `when`(userRoles.existsByUserIdAndRole(it.id, Role.DOCTOR)).thenReturn(it.role == Role.DOCTOR)
+        }
+        for (email in others.map { it.email.orEmpty() } + "nobody@example.com") {
+            assertEquals(success, sendEmailCode(email), email)
+            org.mockito.Mockito.verify(emailOtpService).requestCode(email, EmailVerificationCode.PURPOSE_LOGIN, false)
+        }
+        org.mockito.Mockito.verify(emailOtpService, org.mockito.Mockito.never()).sendCode(anyString(), anyString())
+    }
+
+    @Test
+    fun `a locked doctor's right e-mail code is refused (UIT B101)`() {
+        user.lockedUntil = OffsetDateTime.now().plusMinutes(30)
+        `when`(users.findByEmail("doc@example.com")).thenReturn(Optional.of(user))
+        `when`(userRoles.existsByUserIdAndRole(user.id, Role.DOCTOR)).thenReturn(true)
+        `when`(emailOtpService.verify("doc@example.com", "123456", EmailVerificationCode.PURPOSE_LOGIN)).thenReturn(true)
+
+        mockMvc.perform(
+            post("/api/auth/verify-email-otp").contentType(MediaType.APPLICATION_JSON)
+                .content("""{"email":"doc@example.com","code":"123456"}"""),
+        ).andExpect(status().isForbidden).andExpect(content().string(containsString("Account is locked")))
+        verifyNoInteractions(jwt, userSessions)
+    }
+
+    @Test
+    fun `a code for an unknown number is a wrong code (UIT B101)`() {
+        verify("123456").andExpect(status().isUnauthorized)
     }
 
     @Test
@@ -178,12 +273,13 @@ class AuthSmsSignInTest {
     }
 
     @Test
-    fun `a patient-only account can't sign in to the doctor app`() {
+    fun `a patient-only account's right code can't sign in to the doctor app`() {
         `when`(users.findByPhone(phone)).thenReturn(Optional.of(user))
         `when`(userRoles.existsByUserIdAndRole(user.id, Role.DOCTOR)).thenReturn(false)
+        `when`(smsOtpService.verify(phone, "123456", SmsVerificationCode.PURPOSE_LOGIN)).thenReturn(true)
 
-        send("""{"phone":"$phone"}""").andExpect(status().isForbidden)
-        verifyNoInteractions(smsOtpService)
+        verify("123456").andExpect(status().isForbidden)
+        verifyNoInteractions(jwt, userSessions)
     }
 
     @Test

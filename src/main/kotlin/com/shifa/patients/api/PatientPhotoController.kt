@@ -16,6 +16,7 @@ class PatientPhotoController(
     private val uploadGuard: com.shifa.shared.UploadGuard,
     private val storage: com.shifa.shared.storage.FileStorage,
     private val publicUrls: com.shifa.shared.PublicUrls,
+    private val currentPatient: com.shifa.patients.application.CurrentPatientResolver,
 ) {
 
     data class UploadResp(val photoUrl: String)
@@ -39,15 +40,7 @@ class PatientPhotoController(
         @RequestParam("file") file: MultipartFile
     ): UploadResp {
 
-        val profile = principal.user.phone?.let { patientProfiles.findByPhone(it) }
-            ?.orElseGet {
-                principal.user.email?.let { patientProfiles.findByEmail(it) }
-                    ?.orElse(null)
-            }
-            ?: throw org.springframework.web.server.ResponseStatusException(
-                org.springframework.http.HttpStatus.NOT_FOUND,
-                "Patient profile not found"
-            )
+        val profile = currentPatient.resolve(principal)
 
         uploadGuard.check(com.shifa.shared.UploadPolicy.Kind.IMAGE, file)
 

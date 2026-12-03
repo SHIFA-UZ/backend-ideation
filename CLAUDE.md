@@ -87,7 +87,8 @@ Four roles — `DOCTOR`, `PATIENT`, `ADMIN`, `CLINIC_STAFF`. Users can hold mult
 - Fallback: `anyRequest().authenticated()` (any signed-in user), so every new route gets an explicit rule
 - `/api/notifications/**`, `/api/ai/**`, `/api/video/**`, `/api/geocode/**` → any authenticated user (geocoding: 30 calls a minute per account)
 - `/api/admin/**` → ADMIN only (`GET /api/admin/metrics` is the operations read behind the admin panel's Backend health page)
-- `/api/public/**` (except `POST .../reviews`, authenticated), `/api/webhooks/**`, the public `/api/auth/*` endpoints → no auth
+- `/api/public/doctors/**` (listing, profile, locations, reviews) → any authenticated user (UIT B03)
+- the rest of `/api/public/**` (professions, clinics, legal, config: read before sign-in), `/api/webhooks/**`, the public `/api/auth/*` endpoints → no auth
 - `/actuator/health/**`, `GET /actuator/info`, `/swagger-ui/**`, `/v3/api-docs/**` → no auth
 - Static files: `/doctors/**`, `/patients/**`, `/patientdocuments/**`, `/certificates/**`, `/chat-attachments/**` → no auth, signed URLs (`/photos/**` was removed)
 
@@ -257,7 +258,8 @@ These rules apply to ALL code written in this project. Follow them strictly.
 - Public endpoints require explicit whitelisting in both `SecurityConfig` (via `.permitAll()`) and `JwtAuthFilter.shouldNotFilter()`.
 - `@EnableMethodSecurity(prePostEnabled = true)` is enabled but `@PreAuthorize` is not actively used — role enforcement is route-based in `SecurityConfig`.
 - CORS: allowed origins include localhost, `*.netlify.app`, `*.vercel.app`, `*.railway.app`, `*.web.app`, `*.firebaseapp.com`, plus `frontendUrl` and `publicBaseUrl` from config. Allowed headers: `Authorization`, `Content-Type`, `Accept`, `Origin`, `X-Requested-With`. Credentials allowed. Preflight cached 1 hour.
-- Rate limit sensitive endpoints (auth, OTP) at 10 req/min per IP. General API at 200 req/min per IP + per user.
+- Rate limit sensitive endpoints (auth, OTP) at 10 req/min per IP; the account lookups (`check-identifier`, `check-existing-doctor`, `check-existing-patient`) also at 6 req/min per IP. General API at 200 req/min per IP + per user.
+- Never reveal more than "an account exists" to an unauthenticated caller (UIT B101): sign-in answers an unknown identifier and a wrong password with the same 401 `Invalid credentials - password mismatch`; the account lookups return no names or photos; the code requests (`send-login-otp`, `send-login-sms-otp`, `send-forgot-password-otp`) answer every identifier like a success, go through `EmailOtpService.requestCode` / `SmsOtpService.requestCode` (counted against the hourly cap under what was typed, delivery and the SMS→e-mail fallback on a virtual thread, nothing sent when no code may go out), and never say where a code went; their verify steps refuse a disabled, locked or wrong-role account only after a valid code.
 
 ### AI Module (`ai/`)
 

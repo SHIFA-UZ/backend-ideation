@@ -60,4 +60,28 @@ interface NotificationRepository : JpaRepository<Notification, Long> {
         @org.springframework.data.repository.query.Param("patientId") patientId: Long,
         @org.springframework.data.repository.query.Param("now") now: java.time.Instant,
     ): Int
+
+    /** The chat-message rows of one conversation, once the doctor has read it. */
+    @org.springframework.data.jpa.repository.Modifying
+    @org.springframework.data.jpa.repository.Query(
+        "UPDATE Notification n SET n.readAt = :now WHERE n.doctor.id = :doctorId AND n.conversationId = :conversationId " +
+            "AND n.type = com.shifa.notifications.domain.Notification.Type.CHAT_MESSAGE AND n.readAt IS NULL",
+    )
+    fun markChatReadForDoctor(
+        @org.springframework.data.repository.query.Param("doctorId") doctorId: Long,
+        @org.springframework.data.repository.query.Param("conversationId") conversationId: Long,
+        @org.springframework.data.repository.query.Param("now") now: java.time.Instant,
+    ): Int
+
+    /** The chat-message rows of one conversation, once the patient has read it. */
+    @org.springframework.data.jpa.repository.Modifying
+    @org.springframework.data.jpa.repository.Query(
+        "UPDATE Notification n SET n.readAt = :now WHERE n.patient.id = :patientId AND n.conversationId = :conversationId " +
+            "AND n.type = com.shifa.notifications.domain.Notification.Type.CHAT_MESSAGE AND n.readAt IS NULL",
+    )
+    fun markChatReadForPatient(
+        @org.springframework.data.repository.query.Param("patientId") patientId: Long,
+        @org.springframework.data.repository.query.Param("conversationId") conversationId: Long,
+        @org.springframework.data.repository.query.Param("now") now: java.time.Instant,
+    ): Int
 }

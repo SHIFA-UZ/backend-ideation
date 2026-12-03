@@ -18,6 +18,7 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc
 import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get
+import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post
 import org.springframework.http.MediaType
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.content
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath
@@ -104,8 +105,29 @@ class ApplicationContextTest {
             .andExpect(status().isUnauthorized)
             .andExpect(jsonPath("$.code").value("UNAUTHORIZED"))
 
-        mockMvc.perform(get("/api/public/doctors").header("Authorization", stale))
+        mockMvc.perform(get("/api/public/professions").header("Authorization", stale))
             .andExpect(status().isOk)
+    }
+
+    /** UIT B03: the doctor listing needs a token of any role; what the apps read before sign-in stays open. */
+    @Test
+    fun `public doctor routes need a token, the pre-sign-in public routes do not`() {
+        for (path in listOf("/api/public/doctors", "/api/public/doctors/1", "/api/public/doctors/1/locations", "/api/public/doctors/1/reviews")) {
+            mockMvc.perform(get(path)).andExpect(status().isUnauthorized).andExpect(jsonPath("$.code").value("UNAUTHORIZED"))
+        }
+        for (path in listOf("/api/public/professions", "/api/public/clinics", "/api/public/legal", "/api/public/config")) {
+            mockMvc.perform(get(path)).andExpect(status().isOk)
+        }
+
+        // Any signed-in role, not only patients.
+        for ((app, user) in listOf("patient" to "seed.patient1@shifa.dev", "doctor" to "seed.doctor1@shifa.dev")) {
+            val login = mockMvc.perform(
+                post("/api/auth/login").param("app", app).contentType(MediaType.APPLICATION_JSON)
+                    .content("""{"username":"$user","password":"Dev12345!"}"""),
+            ).andExpect(status().isOk).andReturn().response.contentAsString
+            val token = objectMapper.readTree(login).path("token").asString()
+            mockMvc.perform(get("/api/public/doctors").header("Authorization", "Bearer $token")).andExpect(status().isOk)
+        }
     }
 
     companion object {

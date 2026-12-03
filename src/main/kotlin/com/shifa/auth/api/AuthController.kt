@@ -122,13 +122,11 @@ class AuthController(
             ?: phoneNorm?.let { users.findByPhone(it).orElse(null) }
             ?: users.findByEmailIgnoreCase(emailNorm).orElse(null)
             ?: return CheckExistingPatientResponse(found = false)
-        val patientProfile = patients.findByUserId(existingUser.id).orElse(null)
-        val fullName = patientProfile?.fullName?.takeIf { it.isNotBlank() }
-            ?: "${req.firstName.trim()} ${req.lastName.trim()}".trim()
+        // UIT B101: an unauthenticated caller learns only that the account exists: the name echoes what was typed and
+        // no photo is sent, never the profile's own data.
         return CheckExistingPatientResponse(
             found = true,
-            fullName = fullName,
-            photoUrl = patientProfile?.photoUrl?.takeIf { it.isNotBlank() },
+            fullName = "${req.firstName.trim()} ${req.lastName.trim()}".trim(),
             // Only the address the caller already typed: a phone number must not reveal the account's e-mail.
             email = existingUser.email?.takeIf { it.equals(emailNorm, ignoreCase = true) }
         )
@@ -152,13 +150,10 @@ class AuthController(
         if (!userRoles.existsByUserIdAndRole(user.id, Role.DOCTOR)) {
             throw ResponseStatusException(HttpStatus.NOT_FOUND, "No doctor account found")
         }
-        val doctorProfile = doctors.findByUserId(user.id).orElseThrow {
-            ResponseStatusException(HttpStatus.NOT_FOUND, "Doctor profile not found")
+        if (!doctors.findByUserId(user.id).isPresent) {
+            throw ResponseStatusException(HttpStatus.NOT_FOUND, "Doctor profile not found")
         }
-        return CheckExistingDoctorResponse(
-            firstName = doctorProfile.firstName,
-            lastName = doctorProfile.lastName
-        )
+        return CheckExistingDoctorResponse(firstName = emailTrimmed ?: phoneTrimmed.orEmpty(), lastName = "")
     }
 
     // ---------- Check identifier for patient app (phone/email -> doctor | patient | none) ----------
@@ -174,22 +169,13 @@ class AuthController(
             throw ResponseStatusException(HttpStatus.BAD_REQUEST, "Phone or email required")
         }
         val user = accountFor(phoneTrimmed, emailTrimmed) ?: return CheckIdentifierResponse(type = "none")
+        // UIT B101: the type only, never the holder's name. Patient app builds up to 1.2.x print firstName in the
+        // "doctor account for %s" dialog, so it carries the identifier the caller typed.
         if (userRoles.existsByUserIdAndRole(user.id, Role.DOCTOR)) {
-            val doc = doctors.findByUserId(user.id).orElse(null)
-            return CheckIdentifierResponse(
-                type = "doctor",
-                firstName = doc?.firstName,
-                lastName = doc?.lastName
-            )
+            return CheckIdentifierResponse(type = "doctor", firstName = emailTrimmed ?: phoneTrimmed)
         }
         if (userRoles.existsByUserIdAndRole(user.id, Role.PATIENT)) {
-            val pat = patients.findByUserId(user.id).orElse(null)
-            val name = pat?.fullName?.split(" ", limit = 2)
-            return CheckIdentifierResponse(
-                type = "patient",
-                firstName = name?.getOrNull(0),
-                lastName = name?.getOrNull(1)
-            )
+            return CheckIdentifierResponse(type = "patient")
         }
         return CheckIdentifierResponse(type = "none")
     }
@@ -289,27 +275,32 @@ class AuthController(
     // ---------- Send login OTP (doctor email OTP sign-in) ----------
 
     /**
-     * Doctor app: send a sign-in OTP to the doctor's registered email.
-     * Only works for enabled users with the DOCTOR role.
+     * Doctor app: send a sign-in OTP to the doctor's registered email. Only an enabled, unlocked DOCTOR account gets
+     * one, but every address gets the same answer (UIT B101): `verify-email-otp` refuses the rest after a valid code.
      */
     @PostMapping("/send-login-otp")
     fun sendLoginOtp(@RequestBody @Valid req: SendLoginOtpRequest): SendEmailOtpResponse {
         val email = req.email.trim().lowercase()
-        val user = users.findByEmail(email).orElse(null)
-            ?: throw ResponseStatusException(HttpStatus.NOT_FOUND, "No account found with this email")
-        if (!user.enabled) {
-            throw ResponseStatusException(HttpStatus.FORBIDDEN, "Account is disabled")
-        }
-        if (user.isLocked()) {
-            throw ResponseStatusException(HttpStatus.FORBIDDEN, "Account is locked")
-        }
-        if (!userRoles.existsByUserIdAndRole(user.id, Role.DOCTOR)) {
-            throw ResponseStatusException(HttpStatus.FORBIDDEN, "Access restricted to doctors")
-        }
-        if (!emailOtpService.sendCode(email, com.shifa.auth.domain.EmailVerificationCode.PURPOSE_LOGIN)) {
-            throw ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS, "Too many verification requests. Please try again later.")
-        }
+        val doctor = users.findByEmail(email).orElse(null)?.takeIf(::canSignInWithCode)
+        requestEmailCode(email, com.shifa.auth.domain.EmailVerificationCode.PURPOSE_LOGIN, send = doctor != null)
         return SendEmailOtpResponse(sent = true)
+    }
+
+    /**
+     * Why [user] may not sign in with a code (e-mail or SMS), or null for an enabled, unlocked DOCTOR account. The send
+     * steps only skip the code; the verify steps answer it as a 403 once the code was right (UIT B101).
+     */
+    private fun codeSignInRefusal(user: User): String? = when {
+        !user.enabled -> "Account is disabled"
+        user.isLocked() -> "Account is locked"
+        !userRoles.existsByUserIdAndRole(user.id, Role.DOCTOR) -> "Access restricted to doctors"
+        else -> null
+    }
+
+    private fun canSignInWithCode(user: User): Boolean = codeSignInRefusal(user) == null
+
+    private fun requireCodeSignInAllowed(user: User) {
+        codeSignInRefusal(user)?.let { throw ResponseStatusException(HttpStatus.FORBIDDEN, it) }
     }
 
     // ---------- Verify email OTP → JWT (doctor email OTP sign-in) ----------
@@ -326,12 +317,7 @@ class AuthController(
         }
         val user = users.findByEmail(email).orElse(null)
             ?: throw ResponseStatusException(HttpStatus.NOT_FOUND, "User not found")
-        if (!user.enabled) {
-            throw ResponseStatusException(HttpStatus.FORBIDDEN, "Account is disabled")
-        }
-        if (!userRoles.existsByUserIdAndRole(user.id, Role.DOCTOR)) {
-            throw ResponseStatusException(HttpStatus.FORBIDDEN, "Access restricted to doctors")
-        }
+        requireCodeSignInAllowed(user)
         user.emailVerified = true
         users.save(user)
         return doctorCodeSignIn(user)
@@ -355,49 +341,54 @@ class AuthController(
     // ---------- Doctor SMS code sign-in (the e-mail code sign-in, by phone) ----------
 
     /**
-     * Doctor app: send a sign-in code by SMS to the doctor's registered Uzbek mobile number. When the SMS can't go
-     * out (provider failure, hourly cap) and the account has an e-mail, the code goes there instead
-     * (`channel = "email"`, `emailHint`); `verify-login-sms-otp` accepts either.
+     * Doctor app: send a sign-in code by SMS to the doctor's registered Uzbek mobile number; when the provider refuses
+     * it, the code goes to the account's e-mail instead, and `verify-login-sms-otp` accepts either.
+     *
+     * UIT B101: every number gets the same `channel = "sms"` and the delivery runs off the request, so neither the
+     * answer nor its timing says whether a doctor has this number, or whether the SMS fell back to e-mail (the answer
+     * no longer says so: `channel = "email"` and `emailHint` are gone). A number that may not sign in gets nothing, but
+     * counts against the same hourly cap (503 past it, for everyone).
      */
     @PostMapping("/send-login-sms-otp")
     fun sendLoginSmsOtp(@RequestBody @Valid req: SendLoginSmsOtpRequest): SendOtpChannelResponse {
-        val (phone, user) = doctorForSmsSignIn(req.phone)
-        val result = smsOtpService.sendCode(phone, com.shifa.auth.domain.SmsVerificationCode.PURPOSE_LOGIN)
-        if (result is com.shifa.auth.application.SmsOtpSendResult.Failure) {
-            val email = user.email?.trim()?.lowercase()?.takeIf { it.isNotBlank() }
-            if (email == null || !shouldFallbackSmsToEmail(result.reason)) throwSmsOtpFailure(result)
-            return sendEmailOtpChannelOrThrow(email, com.shifa.auth.domain.EmailVerificationCode.PURPOSE_LOGIN, smsFallback = true)
-                .copy(emailHint = maskEmailHint(email))
-        }
+        val phone = smsSignInPhone(req.phone)
+        val doctor = accountByPhone(phone, req.phone)?.takeIf(::canSignInWithCode)
+        requestSmsCode(phone, com.shifa.auth.domain.SmsVerificationCode.PURPOSE_LOGIN, doctor, com.shifa.auth.domain.EmailVerificationCode.PURPOSE_LOGIN)
         return SendOtpChannelResponse(channel = "sms")
     }
 
     /** Doctor app: the SMS sign-in code (or the e-mail one it fell back to) → a DOCTOR token. */
     @PostMapping("/verify-login-sms-otp")
     fun verifyLoginSmsOtp(@RequestBody @Valid req: VerifyLoginSmsOtpRequest): TokenResponse {
-        val (phone, user) = doctorForSmsSignIn(req.phone)
+        val phone = smsSignInPhone(req.phone)
+        val user = accountByPhone(phone, req.phone)
         val code = req.code.trim()
-        val email = user.email?.trim()?.lowercase()?.takeIf { it.isNotBlank() }
+        val email = user?.email?.trim()?.lowercase()?.takeIf { it.isNotBlank() }
         val valid = smsOtpService.verify(phone, code, com.shifa.auth.domain.SmsVerificationCode.PURPOSE_LOGIN) ||
             (email != null && emailOtpService.verify(email, code, com.shifa.auth.domain.EmailVerificationCode.PURPOSE_LOGIN))
-        if (!valid) throw ResponseStatusException(HttpStatus.UNAUTHORIZED, "Invalid or expired verification code")
+        if (!valid || user == null) {
+            throw ResponseStatusException(HttpStatus.UNAUTHORIZED, "Invalid or expired verification code")
+        }
+        // UIT B101: the refusals only once the code was right.
+        requireCodeSignInAllowed(user)
         return doctorCodeSignIn(user)
     }
 
-    /** The checks of `send-login-otp`, by phone: an Uzbek mobile of an enabled, unlocked DOCTOR account. */
-    private fun doctorForSmsSignIn(rawPhone: String): Pair<String, User> {
-        val phone = smsSignInPhone(rawPhone)
-        val user = users.findByPhone(phone).orElse(null)
-            ?: users.findByPhone(rawPhone.trim()).orElse(null)
-            ?: throw ResponseStatusException(HttpStatus.NOT_FOUND, "No account found with this phone number")
-        val refusal = when {
-            !user.enabled -> "Account is disabled"
-            user.isLocked() -> "Account is locked"
-            !userRoles.existsByUserIdAndRole(user.id, Role.DOCTOR) -> "Access restricted to doctors"
-            else -> null
+    /** The account with this phone, normalized or as stored. */
+    private fun accountByPhone(phone: String, rawPhone: String): User? =
+        users.findByPhone(phone).orElse(null) ?: users.findByPhone(rawPhone.trim()).orElse(null)
+
+    /**
+     * An SMS code to [phone] for [purpose], sent in the background to [account] (null: only counted against the hourly
+     * cap, UIT B101); when the provider refuses it, the code goes to the account's e-mail under [emailPurpose]
+     * instead. 503 past the cap.
+     */
+    private fun requestSmsCode(phone: String, purpose: String, account: User?, emailPurpose: String) {
+        val email = account?.email?.trim()?.lowercase()?.takeIf { it.isNotBlank() }
+        val fallback = email?.let { { requestFallbackEmailCode(it, emailPurpose) } }
+        if (!smsOtpService.requestCode(phone, purpose, send = account != null, onProviderFailure = fallback)) {
+            throw ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, MSG_SMS_LIMIT_USE_EMAIL)
         }
-        if (refusal != null) throw ResponseStatusException(HttpStatus.FORBIDDEN, refusal)
-        return phone to user
     }
 
     private fun smsSignInPhone(rawPhone: String): String {
@@ -414,6 +405,14 @@ class AuthController(
 
     // ---------- Send forgot-password OTP ----------
 
+    /**
+     * UIT B101: every identifier gets the same answer, and the channel follows what was typed, not the account: an
+     * Uzbek mobile number gets an SMS (`channel = "sms"`; the account's e-mail, in the background, only when the
+     * provider refuses it), anything else the account's e-mail (`channel = "email"`). Only an enabled account that may
+     * use [app] gets a code; for the rest the request is only counted against the same hourly cap, keyed by what was
+     * typed (the e-mail, or the normalized number). Delivery runs off the request. `forgot-password-reset` applies the
+     * refusals after a valid code.
+     */
     @PostMapping("/send-forgot-password-otp")
     fun sendForgotPasswordOtp(
         @RequestBody @Valid req: SendForgotPasswordOtpRequest,
@@ -421,52 +420,54 @@ class AuthController(
         request: jakarta.servlet.http.HttpServletRequest
     ): SendForgotPasswordOtpResponse {
         val id = req.identifier.trim()
-        val user = users.findByEmailIgnoreCase(id).orElse(null)
-            ?: users.findByPhone(id).orElse(null)
-            ?: PhoneNormalizer.normalize(id)?.let { users.findByPhone(it).orElse(null) }
-            ?: throw ResponseStatusException(HttpStatus.NOT_FOUND, "No account found")
         val appType = req.app?.trim()?.lowercase()
             ?: app?.trim()?.lowercase()
             ?: request.getHeader("X-App")?.trim()?.lowercase()
-        ensureForgotPasswordAccountForApp(user, appType)
-        if (!user.enabled) {
-            throw ResponseStatusException(HttpStatus.FORBIDDEN, "Account is disabled")
-        }
-        val email = user.email?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }
-        if (email != null) {
-            sendEmailOtpChannelOrThrow(
-                email,
-                com.shifa.auth.domain.EmailVerificationCode.PURPOSE_FORGOT_PASSWORD,
-            )
-            return SendForgotPasswordOtpResponse(channel = "email")
-        }
-        val phone = user.phone
-        if (phone != null && PhoneNormalizer.isUzbekMobile(phone)) {
-            when (val smsResult = smsOtpService.sendCode(
-                phone,
-                com.shifa.auth.domain.SmsVerificationCode.PURPOSE_FORGOT_PASSWORD,
-            )) {
-                is com.shifa.auth.application.SmsOtpSendResult.Success ->
-                    return SendForgotPasswordOtpResponse(channel = "sms")
-                is com.shifa.auth.application.SmsOtpSendResult.Failure -> {
-                    val recoveredEmail = user.email?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }
-                    if (shouldFallbackSmsToEmail(smsResult.reason) && recoveredEmail != null) {
-                        sendEmailOtpChannelOrThrow(
-                            recoveredEmail,
-                            com.shifa.auth.domain.EmailVerificationCode.PURPOSE_FORGOT_PASSWORD,
-                            smsFallback = true,
-                        )
-                        return SendForgotPasswordOtpResponse(channel = "email")
-                    }
-                    throwSmsOtpFailure(smsResult)
+        val user = forgotPasswordAccount(id)?.takeIf { it.enabled && canResetForApp(it, appType) }
+        val email = user?.email?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }
+        val emailPurpose = com.shifa.auth.domain.EmailVerificationCode.PURPOSE_FORGOT_PASSWORD
+        val smsPurpose = com.shifa.auth.domain.SmsVerificationCode.PURPOSE_FORGOT_PASSWORD
+        val phone = PhoneNormalizer.normalize(id)?.takeIf { '@' !in id }
+        when {
+            // An e-mail: the same key and address as the account's (found by it, case aside).
+            phone == null -> requestEmailCode(id.lowercase(), emailPurpose, send = email != null && '@' in id)
+            PhoneNormalizer.isUzbekMobile(phone) -> {
+                requestSmsCode(phone, smsPurpose, user, emailPurpose)
+                return SendForgotPasswordOtpResponse(channel = "sms")
+            }
+            else -> {
+                // A foreign number: counted under the number itself, whoever has it; the code goes to the e-mail.
+                if (!smsOtpService.requestCode(phone, smsPurpose, send = false)) {
+                    throw ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS, MSG_OTP_RATE_LIMIT)
                 }
+                email?.let { requestFallbackEmailCode(it, emailPurpose) }
             }
         }
-        throw ResponseStatusException(
-            HttpStatus.BAD_REQUEST,
-            "No email address on file. Please contact support."
-        )
+        return SendForgotPasswordOtpResponse(channel = "email")
     }
+
+    /**
+     * The code for a phone request, by e-mail to the account (UIT B101): the answer is already out, so past the
+     * e-mail's hourly cap nothing goes and the "Didn't get a code?" hint is all the user sees.
+     */
+    private fun requestFallbackEmailCode(email: String, purpose: String) {
+        if (!emailOtpService.requestCode(email, purpose, send = true)) {
+            log.warn("No e-mail code for {}*** [{}]: past the hourly cap", email.take(3), purpose)
+        }
+    }
+
+    /** [EmailOtpService.requestCode], or 429 past the hourly cap. */
+    private fun requestEmailCode(email: String, purpose: String, send: Boolean) {
+        if (!emailOtpService.requestCode(email, purpose, send)) {
+            throw ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS, MSG_OTP_RATE_LIMIT)
+        }
+    }
+
+    /** The account a password-reset identifier names: an e-mail, or a phone as stored or normalized. */
+    private fun forgotPasswordAccount(identifier: String): User? =
+        users.findByEmailIgnoreCase(identifier).orElse(null)
+            ?: users.findByPhone(identifier).orElse(null)
+            ?: PhoneNormalizer.normalize(identifier)?.let { users.findByPhone(it).orElse(null) }
 
     // ---------- Create patient account for existing doctor ----------
 
@@ -1069,7 +1070,8 @@ class AuthController(
 				request = request
 			)
 			userManagementService.incrementFailedLoginAttempts(user.id)
-			throw ResponseStatusException(HttpStatus.UNAUTHORIZED, "Invalid credentials - password mismatch")
+			// UIT B101: the same answer as an unknown identifier (resolveUserForLogin), so sign-in can't probe accounts.
+			throw ResponseStatusException(HttpStatus.UNAUTHORIZED, MSG_INVALID_CREDENTIALS)
 		}
 
 		// Log successful login
@@ -1164,7 +1166,7 @@ class AuthController(
         requireAdminSignInAllowed(user)
         if (!encoder.matches(r.password, user.passwordHash)) {
             userManagementService.incrementFailedLoginAttempts(user.id)
-            throw ResponseStatusException(HttpStatus.UNAUTHORIZED, "Invalid credentials")
+            throw ResponseStatusException(HttpStatus.UNAUTHORIZED, MSG_INVALID_CREDENTIALS)
         }
         if (!userHasAppRole(user, Role.ADMIN)) {
             throw ResponseStatusException(HttpStatus.FORBIDDEN, "Access denied: This app requires ADMIN role")
@@ -1192,7 +1194,7 @@ class AuthController(
         requireAdminSignInAllowed(user)
         if (!encoder.matches(r.password, user.passwordHash)) {
             userManagementService.incrementFailedLoginAttempts(user.id)
-            throw ResponseStatusException(HttpStatus.UNAUTHORIZED, "Invalid credentials")
+            throw ResponseStatusException(HttpStatus.UNAUTHORIZED, MSG_INVALID_CREDENTIALS)
         }
         if (!userHasAppRole(user, Role.ADMIN)) {
             throw ResponseStatusException(HttpStatus.FORBIDDEN, "Access denied: This app requires ADMIN role")
@@ -1344,11 +1346,9 @@ class AuthController(
      */
     @PostMapping("/verify-forgot-password-otp")
     fun verifyForgotPasswordOtp(@RequestBody @Valid r: VerifyForgotPasswordOtpRequest): Map<String, Boolean> {
-        val identifier = r.email.trim()
-        val account = users.findByEmailIgnoreCase(identifier).orElse(null)
-            ?: users.findByPhone(identifier).orElse(null)
-            ?: PhoneNormalizer.normalize(identifier)?.let { users.findByPhone(it).orElse(null) }
-        val otpEmail = account?.email?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }
+        // UIT B101: e-mail identifiers only (the apps send nothing else), keyed by what was typed: an unknown address
+        // has its counted request under the same key, so it expires the same way. A phone's code is checked at the reset.
+        val otpEmail = r.email.trim().lowercase().takeIf { '@' in it }
         val result = otpEmail?.let {
             emailOtpService.check(it, r.code.trim(), com.shifa.auth.domain.EmailVerificationCode.PURPOSE_FORGOT_PASSWORD, consume = false)
         } ?: com.shifa.auth.application.EmailOtpService.OtpCheck.INVALID
@@ -1381,17 +1381,10 @@ class AuthController(
             // send-forgot-password-otp returns channel="email" whenever the account has an
             // email, even when the caller supplied a phone number. Resolve the account from
             // either form, then verify the code against the address it was actually sent to.
-            val identifier = r.email.trim()
-            val resolved = users.findByEmailIgnoreCase(identifier).orElse(null)
-                ?: users.findByPhone(identifier).orElse(null)
-                ?: PhoneNormalizer.normalize(identifier)?.let { users.findByPhone(it).orElse(null) }
-                ?: throw ResponseStatusException(HttpStatus.NOT_FOUND, "User not found")
-            val otpEmail = resolved.email?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }
-                ?: throw ResponseStatusException(
-                    HttpStatus.BAD_REQUEST,
-                    "No email address on file. Please contact support."
-                )
-            if (!emailOtpService.verify(otpEmail, r.emailOtp.trim(),
+            // UIT B101: an unknown identifier or one without an e-mail is a wrong code too, not a 404 or 400.
+            val resolved = forgotPasswordAccount(r.email.trim())
+            val otpEmail = resolved?.email?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }
+            if (resolved == null || otpEmail == null || !emailOtpService.verify(otpEmail, r.emailOtp.trim(),
                     com.shifa.auth.domain.EmailVerificationCode.PURPOSE_FORGOT_PASSWORD)) {
                 throw ResponseStatusException(HttpStatus.UNAUTHORIZED, "Invalid or expired verification code")
             }
@@ -1399,15 +1392,17 @@ class AuthController(
         } else if (!r.phone.isNullOrBlank() && !r.smsOtp.isNullOrBlank()) {
             val phoneNorm = PhoneNormalizer.normalize(r.phone.trim())
                 ?: throw ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid phone number")
-            if (!smsOtpService.verify(
-                    phoneNorm,
-                    r.smsOtp.trim(),
-                    com.shifa.auth.domain.SmsVerificationCode.PURPOSE_FORGOT_PASSWORD
-                )) {
+            val account = forgotPasswordAccount(r.phone.trim())
+            val accountEmail = account?.email?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }
+            val code = r.smsOtp.trim()
+            // The SMS code, or the e-mailed one it fell back to when the provider refused the SMS (UIT B101).
+            val valid = smsOtpService.verify(phoneNorm, code, com.shifa.auth.domain.SmsVerificationCode.PURPOSE_FORGOT_PASSWORD) ||
+                (accountEmail != null &&
+                    emailOtpService.verify(accountEmail, code, com.shifa.auth.domain.EmailVerificationCode.PURPOSE_FORGOT_PASSWORD))
+            if (!valid || account == null) {
                 throw ResponseStatusException(HttpStatus.UNAUTHORIZED, "Invalid or expired verification code")
             }
-            users.findByPhone(phoneNorm).orElse(null)
-                ?: throw ResponseStatusException(HttpStatus.NOT_FOUND, "User not found")
+            account
         } else if (!r.idToken.isNullOrBlank()) {
             // Legacy flow: Firebase phone OTP
             if (!firebaseAuthService.isConfigured()) {
@@ -1537,6 +1532,9 @@ class AuthController(
         return org.springframework.http.ResponseEntity.noContent().build()
     }
 
+    /** A hash no password matches: an unknown identifier pays for one hash check too, so timing doesn't tell. */
+    private val unknownAccountHash by lazy { encoder.encode(java.util.UUID.randomUUID().toString()) }
+
     private fun resolveUserForLogin(username: String, request: jakarta.servlet.http.HttpServletRequest): User {
         return try {
             users.findByUsername(username).orElseGet {
@@ -1548,7 +1546,8 @@ class AuthController(
                             val clientIp = request.getHeader("X-Forwarded-For")?.split(",")?.firstOrNull()?.trim()
                                 ?: request.remoteAddr
                             log.warn("Failed login attempt (unknown identifier) from ip={} path={}", clientIp, request.servletPath)
-                            ResponseStatusException(HttpStatus.UNAUTHORIZED, "Invalid credentials")
+                            encoder.matches(username, unknownAccountHash) // as slow as a real password check
+                            ResponseStatusException(HttpStatus.UNAUTHORIZED, MSG_INVALID_CREDENTIALS)
                         }
                     }
                 }
@@ -1557,7 +1556,7 @@ class AuthController(
             throw e
         } catch (e: Exception) {
             log.error("Login unexpected exception: ${e.message}", e)
-            throw ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, "Login error: ${e.message}")
+            throw ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, "Login error")
         }
     }
 
@@ -1599,35 +1598,21 @@ class AuthController(
         }
     }
 
-    private fun ensureForgotPasswordAccountForApp(user: User, appType: String?) {
+    /** Whether [user] may reset the password of [appType]'s side: refused accounts get no code (UIT B101). */
+    private fun canResetForApp(user: User, appType: String?): Boolean =
         when (appType) {
             "doctor" -> {
                 val hasDoctorRole = userHasAppRole(user, Role.DOCTOR)
-                val hasStaff = userHasAppRole(user, Role.CLINIC_STAFF)
-                if (!hasDoctorRole && !hasStaff) {
-                    throw ResponseStatusException(HttpStatus.FORBIDDEN, "No doctor app access")
-                }
-                if (hasDoctorRole && doctors.findByUserId(user.id).isEmpty) {
-                    throw ResponseStatusException(HttpStatus.FORBIDDEN, "No doctor account found")
-                }
-                if (!hasDoctorRole && hasStaff && clinicMemberships.findByUserIdAndActiveTrue(user.id).isEmpty()) {
-                    throw ResponseStatusException(HttpStatus.FORBIDDEN, "No clinic membership found for staff account")
+                if (hasDoctorRole) {
+                    doctors.findByUserId(user.id).isPresent
+                } else {
+                    userHasAppRole(user, Role.CLINIC_STAFF) && clinicMemberships.findByUserIdAndActiveTrue(user.id).isNotEmpty()
                 }
             }
-            "patient" -> {
-                val hasPatientRole = userHasAppRole(user, Role.PATIENT)
-                if (!hasPatientRole || patients.findByUserId(user.id).isEmpty) {
-                    throw ResponseStatusException(HttpStatus.FORBIDDEN, "No patient account found")
-                }
-            }
-            "admin" -> {
-                val hasAdminRole = userHasAppRole(user, Role.ADMIN)
-                if (!hasAdminRole) {
-                    throw ResponseStatusException(HttpStatus.FORBIDDEN, "No admin account found")
-                }
-            }
+            "patient" -> userHasAppRole(user, Role.PATIENT) && patients.findByUserId(user.id).isPresent
+            "admin" -> userHasAppRole(user, Role.ADMIN)
+            else -> true
         }
-    }
 
     /**
      * A registration's e-mail code, when sent: true once valid; a wrong or expired one is a coded 400. Absent: false
@@ -1719,6 +1704,12 @@ class AuthController(
     }
 
     private companion object {
+        /**
+         * Every failed password sign-in, unknown account or wrong password (UIT B101). The legacy wrong-password text:
+         * patient app builds up to 1.2.x show it as "Incorrect password…", where "Invalid credentials" reads "No
+         * account found…".
+         */
+        const val MSG_INVALID_CREDENTIALS = "Invalid credentials - password mismatch"
         const val MSG_OTP_RATE_LIMIT = "Too many verification requests. Please try again later."
         const val MSG_SMS_UNAVAILABLE =
             "SMS could not be sent. Please use email verification or contact support."

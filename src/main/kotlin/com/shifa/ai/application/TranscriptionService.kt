@@ -89,7 +89,7 @@ class TranscriptionService(
                 val stripped = TranscriptPromptLeakStripper.strip(gemini.transcript).ifBlank { gemini.transcript }
                 log.info("Transcription complete (gemini): {} chars", stripped.length)
                 return TranscriptionResult(
-                    transcript = stripped.ifBlank { "(No speech detected)" },
+                    transcript = stripped,
                     language = gemini.language ?: normalizedLanguageHint,
                 )
             } catch (e: Exception) {
@@ -241,7 +241,7 @@ class TranscriptionService(
             log.info("Transcription complete (raw): {} chars", text.length)
 
             val rawOutcome = TranscriptionResult(
-                transcript = text.ifBlank { "(No speech detected)" },
+                transcript = text,
                 language = json["language"] as? String
             )
 

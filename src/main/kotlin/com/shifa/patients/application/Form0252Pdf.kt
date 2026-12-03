@@ -52,7 +52,8 @@ object Form0252Pdf {
         measure: PdfMeasure,
     ) : PdfFlow(PAGE_W, PAGE_H, MARGIN, measure) {
         private val chart: Map<String, String> = form.dentalChart.orEmpty()
-        private val patientId = form.patient?.id?.toString().orEmpty()
+        // "P-00612", the id the doctor app shows everywhere; never the raw number.
+        private val patientId = form.patient?.id?.let { "P-" + it.toString().padStart(5, '0') }.orEmpty()
 
         fun run(): List<PdfPage> {
             header()
@@ -115,7 +116,7 @@ object Form0252Pdf {
                     Labels.PATIENT_ID to patientId,
                     Labels.DATE to day(form.date.toString()),
                     form.age?.let { Labels.AGE to "$it yosh" },
-                    form.gender?.let { Labels.GENDER to it },
+                    form.gender?.trim()?.takeIf(String::isNotEmpty)?.let { Labels.GENDER to Labels.gender(it) },
                     form.address?.let { Labels.ADDRESS to it },
                     form.job?.let { Labels.JOB to it },
                     form.doctorName?.let { Labels.DOCTOR to it },
@@ -193,16 +194,20 @@ object Form0252Pdf {
                         DentalChartLayout.visibleHistoryRows(chart, jaw)
                             .sumOf { (ROW + if (caption(it).isBlank()) 0f else NOTE).toDouble() } +
                             DentalChartLayout.editableRows(chart, jaw).size * ROW.toDouble()
-                    }.toFloat() + NUMBERS
+                    }.toFloat() + 2 * NUMBERS
                 } else {
                     2 * ROW + 2 * NUMBERS
                 }
             if (total + 14 <= bottom - MARGIN) need(total + 14)
             y += 6
             if (rows) {
-                // History rows (dated, signed) then this visit's rows, above the upper numbers and below them.
+                // History rows (dated, signed) then this visit's rows: the upper jaw's above its numbers, the lower
+                // jaw's below its own numbers, so every row sits next to its own FDI line.
                 jaws.forEach { jaw ->
-                    if (jaw == DentalChartLayout.BOTTOM) numbers(upper)
+                    if (jaw == DentalChartLayout.BOTTOM) {
+                        numbers(upper)
+                        numbers(lower)
+                    }
                     DentalChartLayout.visibleHistoryRows(chart, jaw).forEach { h ->
                         val caption = caption(h)
                         // A history row and its date and doctor stay on one page.
@@ -334,5 +339,14 @@ object Form0252Pdf {
         const val SIGNATURE = "BEMOR IMZOSI"
         const val FINDINGS = "Qayta kasallanib murojaat qilgan bemor anamnezi, statusi, tashxisi va davolanish kundaligi"
         const val DOCTOR_SURNAME = "Davolovchi shifokor familiyasi"
+
+        /** The stored gender in Uzbek (the form is Uzbek whatever language the profile was saved in); anything else as written. */
+        fun gender(raw: String): String =
+            when (raw.lowercase()) {
+                "male", "m" -> "Erkak"
+                "female", "f" -> "Ayol"
+                "other" -> "Boshqa"
+                else -> raw
+            }
     }
 }

@@ -83,6 +83,19 @@ support request can be matched to a backend log line.
 - `GET /api/public/doctors/{id}` is cached for 60 s on the server: a doctor editing their own profile sees the public
   view update within a minute, which is expected.
 
+## 5a. UI-test round (2026-12-03)
+
+- `POST /api/appointments/{id}/start` (UIT B64, open question C-3): starts an in-person visit, so it becomes
+  `IN_PROGRESS` and the app shows Continue. Returns the `AppointmentDto`; 409 `START_NOT_ALLOWED` with the reason for
+  a video visit (it starts when the doctor joins the call), a cancelled, completed or no-show visit, or more than 30
+  minutes before the start (UIT B71; the same window as the app's Start button). Already in progress is 200.
+- `attachmentCount` counts every live document linked to the visit, the doctor's visit summary PDF included (UIT B60);
+  each document's `creatorType` says who uploaded it. The AI briefing still reads only what the patient attached.
+- A patient's reschedule adds an inbox-only `APPOINTMENT_CANCELLED_BY_PATIENT` row for the old visit next to the
+  reschedule push, also when the new time waits for payment (UIT B04). If that new time is then released, fails or
+  expires unpaid, the doctor gets an `APPOINTMENT_CANCELLED_BY_PATIENT` row and push for it. Moving an unpaid hold the
+  doctor never saw is a new booking to them (nothing while it waits for payment).
+
 ## 6. Known backend items that will need app work later (not in this release)
 
 Push texts in the patient's language (item 1), per-device push tokens (item 2), Shifa AI coded SSE errors (item 11),

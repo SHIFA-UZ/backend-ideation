@@ -26,6 +26,7 @@ class PatientDocumentServiceGrantsTest {
         storage,
         mock(com.shifa.doctors.application.DoctorProfiles::class.java),
         grants,
+        mock(com.shifa.notifications.application.NotificationService::class.java),
     )
 
     private fun doctor(id: Long) = mock(DoctorProfile::class.java).also {

@@ -38,6 +38,23 @@ class EmailOtpService(
         return true
     }
 
+    /**
+     * For the code requests anyone can make (sign-in, password reset; UIT B101): counted against the same hourly cap
+     * whether or not [send], and the e-mail goes out on a virtual thread, so neither the answer nor its timing says
+     * whether an account exists. False past the cap. A failed send is only logged ([EmailSenderService] does).
+     */
+    @Transactional
+    fun requestCode(email: String, purpose: String, send: Boolean): Boolean {
+        val normalized = email.trim().lowercase()
+        val code = persistNewCode(normalized, purpose) ?: return false
+        if (send) {
+            com.shifa.shared.util.afterCommit {
+                Thread.startVirtualThread { runCatching { emailSender.sendOtpEmail(normalized, code, purpose) } }
+            }
+        }
+        return true
+    }
+
     @Transactional
     fun persistNewCode(email: String, purpose: String): String? {
         val oneHourAgo = OffsetDateTime.now().minusHours(1)

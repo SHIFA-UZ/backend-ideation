@@ -28,21 +28,27 @@ class DoctorAnalyticsService(
 ) {
     private val dateFormatter = DateTimeFormatter.ISO_LOCAL_DATE
 
+    companion object {
+        /** What counts as an appointment in the overview and the trend alike: not cancelled, missed, expired or unpaid. */
+        private val COUNTED_STATUSES = setOf(
+            Appointment.Status.REQUESTED,
+            Appointment.Status.CONFIRMED,
+            Appointment.Status.IN_PROGRESS,
+            Appointment.Status.COMPLETED,
+        )
+        private const val MAX_TREND_DAYS = 90L
+    }
+
     /** Today by default; with [from]/[to] (BE-19) the `…Today` counts cover that period instead. */
     @Transactional(readOnly = true)
     fun overview(doctor: DoctorProfile, from: LocalDate? = null, to: LocalDate? = null): DoctorAnalyticsOverviewDto {
         val doctorId = doctor.id
         val (dayStart, dayEnd) = periodRange(doctor, from, to) ?: todayRange(doctor)
         val byStatus = appts.countByStatusForDoctorBetween(doctorId, dayStart, dayEnd)
-        fun count(vararg statuses: Appointment.Status) = statuses.sumOf { byStatus[it] ?: 0L }.toInt()
-        val appointmentsToday = count(
-            Appointment.Status.REQUESTED,
-            Appointment.Status.CONFIRMED,
-            Appointment.Status.IN_PROGRESS,
-            Appointment.Status.COMPLETED,
-        )
-        val completedToday = count(Appointment.Status.COMPLETED)
-        val cancelledToday = count(Appointment.Status.CANCELLED)
+        fun count(statuses: Iterable<Appointment.Status>) = statuses.sumOf { byStatus[it] ?: 0L }.toInt()
+        val appointmentsToday = count(COUNTED_STATUSES)
+        val completedToday = count(listOf(Appointment.Status.COMPLETED))
+        val cancelledToday = count(listOf(Appointment.Status.CANCELLED))
         val newPatientsToday = appts.countNewPatientsToday(doctorId, dayStart, dayEnd).toInt()
         return DoctorAnalyticsOverviewDto(
             appointmentsToday = appointmentsToday,
@@ -52,19 +58,29 @@ class DoctorAnalyticsService(
         )
     }
 
-    /** Last N days (inclusive of today); returns one point per day, sorted by date. */
+    /**
+     * Last [days] days (inclusive of today), or [from]..[to] when both are given (the last [MAX_TREND_DAYS] days of
+     * a longer period); one point per day, sorted by date, counting the same statuses as [overview].
+     */
     @Transactional(readOnly = true)
-    fun appointmentsTrend(doctor: DoctorProfile, days: Int): List<AppointmentTrendPointDto> {
+    fun appointmentsTrend(
+        doctor: DoctorProfile,
+        days: Int,
+        from: LocalDate? = null,
+        to: LocalDate? = null,
+    ): List<AppointmentTrendPointDto> {
         val doctorId = doctor.id
         val zone = java.time.ZoneId.of(doctor.timeZone)
-        val today = LocalDate.now(zone)
-        val rangeStart = today.minusDays((days - 1).toLong()).atStartOfDay(zone).toInstant()
-        val rangeEnd = today.plusDays(1).atStartOfDay(zone).toInstant()
-        val byDate = appts.findStartTimesByDoctorIdAndStartAtBetween(doctorId, rangeStart, rangeEnd)
+        periodRange(doctor, from, to) // validates: both or neither, from <= to
+        val lastDay = to ?: LocalDate.now(zone)
+        val firstDay = from?.let { maxOf(it, lastDay.minusDays(MAX_TREND_DAYS - 1)) } ?: lastDay.minusDays(days - 1L)
+        val rangeStart = firstDay.atStartOfDay(zone).toInstant()
+        val rangeEnd = lastDay.plusDays(1).atStartOfDay(zone).toInstant()
+        val byDate = appts.findStartTimesByDoctorIdAndStartAtBetween(doctorId, rangeStart, rangeEnd, COUNTED_STATUSES)
             .groupingBy { it.atZone(zone).toLocalDate() }
             .eachCount()
-        return (0 until days).map { i ->
-            val d = LocalDate.now(zone).minusDays((days - 1 - i).toLong())
+        return (0..java.time.temporal.ChronoUnit.DAYS.between(firstDay, lastDay)).map { i ->
+            val d = firstDay.plusDays(i)
             AppointmentTrendPointDto(
                 date = d.format(dateFormatter),
                 count = byDate[d] ?: 0

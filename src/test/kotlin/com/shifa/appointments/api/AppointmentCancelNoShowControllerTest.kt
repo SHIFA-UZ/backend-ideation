@@ -213,4 +213,23 @@ class AppointmentCancelNoShowControllerTest {
             .andExpect(status().isConflict)
             .andExpect(jsonPath("$.code").value("NO_SHOW_NOT_ALLOWED"))
     }
+
+    @Test
+    fun `start moves the visit to in progress, a refused start is 409 with the reason (UIT B64)`() {
+        val v = visit(video = false)
+        `when`(appts.findById(42L)).thenReturn(Optional.of(v))
+        `when`(lifecycle.start(doctor, 42L)).thenReturn(
+            com.shifa.appointments.application.AppointmentVisitLifecycleService.Outcome.Ok(v.apply { status = Appointment.Status.IN_PROGRESS }),
+        )
+        mockMvc.perform(post("/api/appointments/42/start"))
+            .andExpect(status().isOk)
+            .andExpect(jsonPath("$.status").value("IN_PROGRESS"))
+
+        `when`(lifecycle.start(doctor, 42L)).thenReturn(
+            com.shifa.appointments.application.AppointmentVisitLifecycleService.Outcome.Failed("Too early"),
+        )
+        mockMvc.perform(post("/api/appointments/42/start"))
+            .andExpect(status().isConflict)
+            .andExpect(jsonPath("$.code").value("START_NOT_ALLOWED"))
+    }
 }

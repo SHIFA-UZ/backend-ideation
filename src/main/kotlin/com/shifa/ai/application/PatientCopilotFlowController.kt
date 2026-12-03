@@ -59,23 +59,12 @@ class PatientCopilotFlowController {
                     requiredInputs = listOf("symptoms"),
                     correctiveQuestion = "Which doctor would you like to see? I can suggest matching specialists if you describe your symptoms."
                 ),
-                FlowStep(
-                    name = "identify_time",
-                    tool = null,
-                    requiredInputs = listOf("time"),
-                    correctiveQuestion = "When would you like the appointment? Please share a date and time."
-                ),
+                // The patient books in the app (doctor profile); the chat only finds doctors and their free times (UIT B12).
                 FlowStep(
                     name = "check_availability",
                     tool = "get_doctor_availability",
                     requiredInputs = listOf("doctorId"),
-                    correctiveQuestion = "Let me check the chosen doctor's availability before booking."
-                ),
-                FlowStep(
-                    name = "book_appointment",
-                    tool = "book_appointment",
-                    requiredInputs = listOf("doctorId", "preferredStartAtUtc", "consentConfirmed"),
-                    correctiveQuestion = "Booking requires the chosen doctor, the time, and your explicit consent."
+                    correctiveQuestion = "Let me check the chosen doctor's availability."
                 )
             )
         )
@@ -194,7 +183,7 @@ class PatientCopilotFlowController {
     private fun allowedToolsFor(flow: FlowType): Set<String> = when (flow) {
         FlowType.SYMPTOM_ANALYSIS -> setOf("get_patient_context", "find_doctors")
         FlowType.DOCTOR_SEARCH -> setOf("get_patient_context", "find_doctors", "get_doctor_availability")
-        FlowType.APPOINTMENT_BOOKING -> setOf("find_doctors", "get_doctor_availability", "book_appointment")
+        FlowType.APPOINTMENT_BOOKING -> setOf("find_doctors", "get_doctor_availability")
         FlowType.DOCUMENT_QA -> setOf("get_patient_documents", "get_patient_context")
         FlowType.GENERAL_QA -> setOf("get_patient_context")
         FlowType.URGENT_CARE -> emptySet()

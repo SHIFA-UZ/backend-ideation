@@ -37,14 +37,19 @@ class DoctorAnalyticsController(
             ResponseEntity.ok(analytics.overview(doctor, from, to))
         } ?: throw ResponseStatusException(HttpStatus.UNAUTHORIZED, "Doctor profile not found")
 
+    /** The last `days` days, or `from`..`to` when both are given (at most the last 90 days of it); `days` is then ignored. */
     @GetMapping("/appointments-trend")
     fun appointmentsTrend(
         @AuthenticationPrincipal principal: DoctorPrincipal,
-        @RequestParam(defaultValue = "7") days: Int
+        @RequestParam(defaultValue = "7") days: Int,
+        @RequestParam(required = false)
+        @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) from: LocalDate?,
+        @RequestParam(required = false)
+        @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) to: LocalDate?,
     ) =
         principal.profile?.let { doctor ->
             val safeDays = days.coerceIn(1, 90)
-            ResponseEntity.ok(analytics.appointmentsTrend(doctor, safeDays))
+            ResponseEntity.ok(analytics.appointmentsTrend(doctor, safeDays, from, to))
         } ?: throw ResponseStatusException(HttpStatus.UNAUTHORIZED, "Doctor profile not found")
 
     @GetMapping("/consultation-types")

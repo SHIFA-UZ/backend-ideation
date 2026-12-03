@@ -270,7 +270,7 @@ class AppointmentBriefingService(
                 appointmentId = appointmentId,
                 status = "NONE",
                 briefingText = null,
-                documentCount = patientDocumentService.findByAppointmentId(appointmentId).size,
+                documentCount = patientDocumentService.listForAppointment(appointmentId).size,
                 generatedAt = null,
                 error = null,
             )

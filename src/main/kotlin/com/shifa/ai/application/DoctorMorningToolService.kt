@@ -52,6 +52,7 @@ class DoctorMorningToolService(
     private val bookingWorkflowService: IntelligenceBookingWorkflowService,
     private val toolReferenceService: IntelligenceToolReferenceService,
     private val clock: Clock,
+    private val doctorPatientAccess: com.shifa.patients.application.DoctorPatientAccessService,
 ) {
     private val timeFmt = DateTimeFormatter.ofPattern("HH:mm")
     /** Compact labels on UI cards (ok to abbreviate months). */
@@ -853,8 +854,23 @@ class DoctorMorningToolService(
 
     @Transactional(readOnly = true)
     fun briefPatient(doctor: DoctorProfile, args: Map<String, Any?>): Map<String, Any?> {
-        val patientId = (args["patientId"] as? Number)?.toLong()
-            ?: return mapOf("error" to "patientId is required")
+        val name = (args["patientName"] as? String)?.trim().orEmpty()
+        var patientId = (args["patientId"] as? Number)?.toLong()
+        if (patientId == null && name.isNotEmpty()) {
+            val found = searchPatients(doctor, mapOf("query" to name))
+            @Suppress("UNCHECKED_CAST")
+            val matches = found["matches"] as? List<Map<String, Any?>> ?: emptyList()
+            if (matches.size != 1 || found["fuzzy"] == true) return found
+            patientId = (matches.first()["patientId"] as? Number)?.toLong() ?: return found
+        }
+        // No cardType and no patientId: the app must not adopt an unknown id as the chat's focus patient.
+        if (patientId == null) {
+            return mapOf("error" to "patientId is required", "spokenHint" to "Which patient should I brief?")
+        }
+        if (!doctorPatientAccess.doctorMayAccessPatient(doctor.id, patientId)) {
+            return mapOf("error" to "Patient not found", "spokenHint" to "I couldn't find that patient in your roster.")
+        }
+        val patientName = patientProfileRepository.findById(patientId).orElse(null)?.fullName?.trim()
 
         val zone = zoneOf(doctor)
         val prior = appointmentRepository.findByPatientIdAndDoctorIdOrderByStartAtDesc(patientId, doctor.id)
@@ -873,6 +889,12 @@ class DoctorMorningToolService(
         val briefing = try {
             patientBriefingService.generateBriefing(patientId, doctor.id, "uz")
         } catch (e: Exception) {
+            LOGGER.warn(
+                "brief_patient briefing failed doctorId={} patientId={} error={}",
+                doctor.id,
+                patientId,
+                e.javaClass.simpleName,
+            )
             null
         }
 
@@ -893,6 +915,7 @@ class DoctorMorningToolService(
         return mapOf(
             "cardType" to "patient_brief",
             "patientId" to patientId,
+            "patientName" to patientName?.ifEmpty { null },
             "lastVisit" to lastVisitSummary,
             "visitCountWithYou" to prior.size,
             "timelineFacts" to timelineLines,
@@ -1845,13 +1868,30 @@ class DoctorMorningToolService(
         val spokenLabel: String,
     )
 
-    private fun resolveDateRange(raw: String?, zone: ZoneId): DateRangeWindow {
-        val today = LocalDate.now(clock.withZone(zone))
-        val t = raw?.trim()?.lowercase()
+    /**
+     * The days (inclusive) a list_patient_appointments `date` token covers, but only for the words
+     * the intelligence expression parser does not know: open ranges ("upcoming", "from monday")
+     * and bare weekdays. Null for everything else ("last month", "yesterday"), which stays an expression.
+     */
+    internal fun listingDays(raw: String?, doctor: DoctorProfile): Pair<LocalDate, LocalDate>? {
+        val zone = zoneOf(doctor)
+        val t = normalizeDateToken(raw)
+        // A bounded range ("from X to Y") or a past weekday ("friday last week") is the expression parser's job.
+        if (Regex("""\b(?:to|until|till|through|and|last|previous|past)\b""").containsMatchIn(t)) return null
+        if (openEndedRange(t, LocalDate.now(clock.withZone(zone)), zone) == null && weekdayFromText(t) == null) return null
+        return resolveDateRange(raw, zone).let { it.start to it.endExclusive.minusDays(1) }
+    }
+
+    private fun normalizeDateToken(raw: String?): String =
+        raw?.trim()?.lowercase()
             ?.replace(',', ' ')
             ?.replace(Regex("""\s+"""), " ")
             ?.trim()
             .orEmpty()
+
+    private fun resolveDateRange(raw: String?, zone: ZoneId): DateRangeWindow {
+        val today = LocalDate.now(clock.withZone(zone))
+        val t = normalizeDateToken(raw)
         openEndedRange(t, today, zone)?.let { return it }
         val isNextWeek = t.contains("next week") ||
             (t.contains("следующ") && t.contains("недел")) ||
@@ -2090,14 +2130,20 @@ class DoctorMorningToolService(
     /** Pull 1–2 plain sentences from markdown briefing for TTS / spokenHint. */
     private fun spokenSummaryFromBriefing(briefing: String?): String? {
         if (briefing.isNullOrBlank()) return null
+        // Headings are dropped and each line ends a sentence, so "## Active problems" never runs into the text.
         val plain = briefing
-            .replace(Regex("""#{1,6}\s*"""), "")
+            .replace(Regex("""^\s*#{1,6}.*$""", RegexOption.MULTILINE), "")
             .replace(Regex("""\*\*?"""), "")
             .replace(Regex("""^\s*[-*]\s+""", RegexOption.MULTILINE), "")
+            .lines()
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .joinToString(" ") { if (it.last() in ".!?") it else "$it." }
             .replace(Regex("""\s+"""), " ")
             .trim()
         if (plain.length < 24) return null
-        val sentences = Regex("""[^.!?]+[.!?]""")
+        // A sentence ends at punctuation followed by a space, so "J20.9" or "37.5" stays whole.
+        val sentences = Regex(""".+?[.!?](?=\s|$)""")
             .findAll(plain)
             .map { it.value.trim() }
             .filter { it.length in 20..180 }

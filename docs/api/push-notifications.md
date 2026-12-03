@@ -39,6 +39,18 @@ The inbox's `NotificationDto` has the same ids (`conversationId` and `carePartne
 - `APPOINTMENT_NO_SHOW` from `POST /api/appointments/{id}/no-show` (unless the body has `"notify": false`): title and
   body in the patient's language, with `appointmentId`.
 
+## Doctor rows about a patient's booking
+
+- A new booking that waits for online payment (`PENDING_PAYMENT`) sends nothing until it is paid
+  (`APPOINTMENT_PAID_BY_PATIENT`); releasing such a hold (`DELETE /api/patients/me/appointments/{id}`), or its payment
+  failing or expiring, sends nothing.
+- A reschedule (`POST /api/patients/me/appointments` with `rescheduleAppointmentId`) of a visit the doctor knows tells
+  them, also when the new time is an unpaid hold (UIT B04): an inbox-only `APPOINTMENT_CANCELLED_BY_PATIENT` row for
+  the old visit (its `appointmentId`) and an `APPOINTMENT_RESCHEDULED_BY_PATIENT` row and push for the new one. Moving
+  an unpaid hold the doctor never saw counts as a new booking.
+- When such an announced hold is released, fails or expires unpaid, the doctor gets an
+  `APPOINTMENT_CANCELLED_BY_PATIENT` row and push for it (`AppointmentPaymentSettlement.doctorKnowsOf`).
+
 ## Types
 
 `D` = can reach the doctor app, `P` = the patient app.
@@ -64,6 +76,7 @@ The inbox's `NotificationDto` has the same ids (`conversationId` and `carePartne
 | `DOCUMENT_ACCESS_REQUEST` | D, P |
 | `DOCUMENT_ACCESS_APPROVED` | D |
 | `DOCUMENT_ACCESS_REJECTED` | D |
+| `NEW_DOCUMENT` | P |
 | `GENERAL` | D (test push) |
 | `AI_SCRIBE_READY` | D |
 | `AI_VISIT_SUMMARY_READY` | P |

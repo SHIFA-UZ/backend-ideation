@@ -551,6 +551,94 @@ class DoctorMorningAiServiceTest {
     }
 
     @Test
+    fun `a patientId the model invented is dropped before brief_patient runs`() {
+        val sent = ArrayList<Map<String, Any?>>()
+        `when`(execArgs()).thenAnswer {
+            @Suppress("UNCHECKED_CAST")
+            sent += it.arguments[2] as Map<String, Any?>
+            mapOf("error" to "patientId is required", "spokenHint" to "Which patient should I brief?")
+        }
+        val client = ScriptedClient().apply {
+            on("openai", toolCall("brief_patient", mapOf("patientId" to 999, "patientName" to "Aziza Karimova")))
+        }
+
+        run(build(client), "Give me a brief on Aziza Karimova")
+
+        assertEquals(listOf(mapOf<String, Any?>("patientName" to "Aziza Karimova")), sent)
+    }
+
+    @Test
+    fun `brief_patient for a named patient is not swapped for the focus patient`() {
+        val sent = ArrayList<Map<String, Any?>>()
+        `when`(execArgs()).thenAnswer {
+            @Suppress("UNCHECKED_CAST")
+            sent += it.arguments[2] as Map<String, Any?>
+            mapOf("spokenHint" to "Bobur's brief.")
+        }
+        val client = ScriptedClient().apply {
+            on("openai", toolCall("brief_patient", mapOf("patientName" to "Bobur Tursunov")))
+        }
+
+        runBlocking {
+            build(client).streamMorningAssistant(
+                doctor,
+                null,
+                listOf(AiMessageDto("user", "Give me a brief on Bobur Tursunov")),
+                OutputLanguage.EN,
+                30L,
+            ).toList()
+        }
+
+        assertEquals(listOf(mapOf<String, Any?>("patientName" to "Bobur Tursunov")), sent)
+    }
+
+    @Test
+    fun `an unverified patient listing is rerouted with resolved dates, not an expression`() {
+        val sent = ArrayList<Pair<String, Map<String, Any?>>>()
+        `when`(execArgs()).thenAnswer {
+            @Suppress("UNCHECKED_CAST")
+            sent += (it.arguments[1] as String) to (it.arguments[2] as Map<String, Any?>)
+            mapOf("spokenHint" to "Bobur has one upcoming visit.")
+        }
+        `when`(tools.listingDays("upcoming", doctor)).thenReturn(LocalDate.parse("2026-10-20") to LocalDate.parse("2027-10-19"))
+        val client = ScriptedClient().apply {
+            on(
+                "openai",
+                toolCall("list_patient_appointments", mapOf("patientName" to "Bobur Akmalovich Tursunov", "date" to "upcoming")),
+            )
+        }
+
+        run(build(client), "When is Bobur Akmalovich Tursunov's next appointment?")
+
+        val (name, args) = sent.single()
+        assertEquals("query_appointment_intelligence", name)
+        assertEquals(mapOf("startDate" to "2026-10-20", "endDate" to "2027-10-19"), args["timeRange"])
+        assertEquals("Bobur Akmalovich Tursunov", (args["filters"] as Map<*, *>)["patientName"])
+    }
+
+    @Test
+    fun `an unverified patient listing for a past period is rerouted as an expression`() {
+        val sent = ArrayList<Pair<String, Map<String, Any?>>>()
+        `when`(execArgs()).thenAnswer {
+            @Suppress("UNCHECKED_CAST")
+            sent += (it.arguments[1] as String) to (it.arguments[2] as Map<String, Any?>)
+            mapOf("spokenHint" to "Bobur had two visits last month.")
+        }
+        val client = ScriptedClient().apply {
+            on(
+                "openai",
+                toolCall("list_patient_appointments", mapOf("patientName" to "Bobur Akmalovich Tursunov", "date" to "last month")),
+            )
+        }
+
+        run(build(client), "What appointments did Bobur Akmalovich Tursunov have last month?")
+
+        val (name, args) = sent.single()
+        assertEquals("query_appointment_intelligence", name)
+        assertEquals(mapOf("expression" to "last month"), args["timeRange"])
+    }
+
+    @Test
     fun `spoken translation rejects gemini thinking stubs`() {
         val hint =
             "You have 4 appointments scheduled this week: Botir Wednesday at 12:00; Ali Thursday at 15:00."

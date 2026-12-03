@@ -23,6 +23,9 @@ import org.springframework.transaction.support.TransactionSynchronization
 import org.springframework.transaction.support.TransactionSynchronizationManager
 
 
+/** A doctor's name as the rest of the backend shows it: first name first. */
+private fun DoctorProfile.displayName() = "$firstName $lastName".trim()
+
 @Service
 class MessageService(
     private val conversationRepo: ConversationRepository,
@@ -306,6 +309,8 @@ class MessageService(
         }
 
         messageRepo.markReadForUser(conversationId, doctorUserId)
+        doctorProfileRepo.findByUserId(doctorUserId).orElse(null)?.id
+            ?.let { notificationService.markChatReadForDoctor(it, conversationId) }
     }
 
     /**
@@ -332,7 +337,7 @@ class MessageService(
         doctorUsers.forEach { user ->
             val profile = doctorProfileRepo.findByUserId(user.id).orElse(null)
             if (profile != null) {
-                val name = "${profile.lastName} ${profile.firstName}".trim()
+                val name = profile.displayName()
                 results.add(
                     UserSearchResultDto(
                         id = user.id,
@@ -363,7 +368,8 @@ class MessageService(
             )
         }
 
-        return results.distinctBy { it.id }
+        // Doctor ids are user ids and patient ids are profile ids: the same number can be one of each.
+        return results.distinctBy { it.isDoctor to it.id }
     }
 
     @Transactional(readOnly = true)
@@ -538,6 +544,7 @@ class MessageService(
         }
 
         messageRepo.markReadForPatient(conversationId, patientProfileId)
+        notificationService.markChatReadForPatient(patientProfileId, conversationId)
     }
 
     @Transactional(readOnly = true)
@@ -546,7 +553,7 @@ class MessageService(
         val doctors = doctorProfileRepo.searchByQuery(query)
 
         return doctors.map { profile ->
-            val name = "${profile.lastName} ${profile.firstName}".trim()
+            val name = profile.displayName()
             UserSearchResultDto(
                 id = profile.user.id,
                 name = name,
@@ -611,7 +618,7 @@ class MessageService(
                 // For doctor-to-doctor: show the OTHER doctor (not the current one)
                 val profile = profiles[otherDoctorUserId(conversation, currentDoctorId)]
                 if (profile != null) {
-                    "${profile.lastName} ${profile.firstName}".trim()
+                    profile.displayName()
                 } else {
                     "Unknown Doctor"
                 }
@@ -647,7 +654,7 @@ class MessageService(
     ): String {
         val profile = profiles[conversation.doctorUser!!.id]
         return if (profile != null) {
-            "${profile.lastName} ${profile.firstName}".trim()
+            profile.displayName()
         } else {
             "Unknown Doctor"
         }
@@ -760,7 +767,7 @@ class MessageService(
 
         val doctorName = try {
             doctorProfileRepo.findByUserId(senderDoctorUserId)
-                .map { "${it.lastName} ${it.firstName}".trim() }
+                .map { it.displayName() }
                 .orElse("Doctor")
         } catch (e: Exception) {
             log.warn("CHAT_PUSH: doctor name lookup failed: {}", e.message)
@@ -966,11 +973,8 @@ class MessageService(
             duration = message.duration
         )
 
-        val status = when {
-            message.status != null -> message.status.name.lowercase()
-            message.isRead -> "read"
-            else -> "sent"
-        }
+        // Mark-read sets only isRead; the status column stays SENT, so isRead decides "read".
+        val status = if (message.isRead) "read" else message.status.name.lowercase()
 
         return MessageDto(
             id = message.id!!,
