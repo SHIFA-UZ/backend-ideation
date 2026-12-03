@@ -71,8 +71,12 @@ class DoctorMorningToolDispatchTest {
     fun `listing date words resolve to explicit days`() {
         // Clock: Tuesday 2026-10-20 in Tashkent.
         assertEquals(LocalDate.parse("2026-10-20") to LocalDate.parse("2027-10-19"), tools.listingDays("upcoming", doctor))
-        assertEquals(LocalDate.parse("2026-10-26"), tools.listingDays("from monday", doctor).first)
+        assertEquals(LocalDate.parse("2026-10-26"), tools.listingDays("from monday", doctor)?.first)
         assertEquals(LocalDate.parse("2026-10-23") to LocalDate.parse("2026-10-23"), tools.listingDays("friday", doctor))
+        // Words the expression parser knows stay expressions.
+        listOf("last month", "yesterday", "this week", "next 30 days", "2026-09-01").forEach {
+            assertEquals(null, tools.listingDays(it, doctor), it)
+        }
     }
 
     @Test

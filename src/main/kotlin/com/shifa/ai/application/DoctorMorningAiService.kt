@@ -1514,12 +1514,14 @@ Rules:
     /**
      * Turn an unverified per-patient listing into a general listing for the same period,
      * keeping a spoken patient name (if the model passed one) so the server can resolve it.
-     * The period is resolved with the listing tool's own date words ("upcoming", "from monday"),
-     * which the intelligence expression parser does not know (UIT B15).
+     * Date words the intelligence expression parser does not know ("upcoming", "from monday", "friday")
+     * are resolved to explicit days by the listing tool; everything else stays an expression (UIT B15).
      */
     private fun generalAppointmentListArgs(args: Map<String, Any?>, doctor: DoctorProfile): Map<String, Any?> {
         val period = (args["date"] as? String)?.trim().orEmpty().ifEmpty { "this week" }
-        val (startDate, endDate) = morningTools.listingDays(period, doctor)
+        val timeRange = morningTools.listingDays(period, doctor)
+            ?.let { (startDate, endDate) -> mapOf("startDate" to startDate.toString(), "endDate" to endDate.toString()) }
+            ?: mapOf("expression" to period)
         val filters = mutableMapOf<String, Any?>(
             "statuses" to listOf("REQUESTED", "CONFIRMED", "IN_PROGRESS", "COMPLETED"),
         )
@@ -1527,7 +1529,7 @@ Rules:
         return mapOf(
             "metric" to "LIST",
             "shape" to "LIST",
-            "timeRange" to mapOf("startDate" to startDate.toString(), "endDate" to endDate.toString()),
+            "timeRange" to timeRange,
             "filters" to filters,
             "sort" to "START_AT_ASC",
         )

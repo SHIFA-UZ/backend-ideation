@@ -1868,17 +1868,28 @@ class DoctorMorningToolService(
         val spokenLabel: String,
     )
 
-    /** The days (inclusive) a list_patient_appointments `date` token covers, e.g. "upcoming" or "from monday". */
-    internal fun listingDays(raw: String?, doctor: DoctorProfile): Pair<LocalDate, LocalDate> =
-        resolveDateRange(raw, zoneOf(doctor)).let { it.start to it.endExclusive.minusDays(1) }
+    /**
+     * The days (inclusive) a list_patient_appointments `date` token covers, but only for the words
+     * the intelligence expression parser does not know: open ranges ("upcoming", "from monday")
+     * and bare weekdays. Null for everything else ("last month", "yesterday"), which stays an expression.
+     */
+    internal fun listingDays(raw: String?, doctor: DoctorProfile): Pair<LocalDate, LocalDate>? {
+        val zone = zoneOf(doctor)
+        val t = normalizeDateToken(raw)
+        if (openEndedRange(t, LocalDate.now(clock.withZone(zone)), zone) == null && weekdayFromText(t) == null) return null
+        return resolveDateRange(raw, zone).let { it.start to it.endExclusive.minusDays(1) }
+    }
 
-    private fun resolveDateRange(raw: String?, zone: ZoneId): DateRangeWindow {
-        val today = LocalDate.now(clock.withZone(zone))
-        val t = raw?.trim()?.lowercase()
+    private fun normalizeDateToken(raw: String?): String =
+        raw?.trim()?.lowercase()
             ?.replace(',', ' ')
             ?.replace(Regex("""\s+"""), " ")
             ?.trim()
             .orEmpty()
+
+    private fun resolveDateRange(raw: String?, zone: ZoneId): DateRangeWindow {
+        val today = LocalDate.now(clock.withZone(zone))
+        val t = normalizeDateToken(raw)
         openEndedRange(t, today, zone)?.let { return it }
         val isNextWeek = t.contains("next week") ||
             (t.contains("следующ") && t.contains("недел")) ||
