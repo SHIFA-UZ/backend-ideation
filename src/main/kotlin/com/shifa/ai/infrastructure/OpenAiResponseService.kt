@@ -1335,14 +1335,15 @@ SAFETY RULES:
             .build()
 
         geminiFirst(request, payload, json = true).use { response ->
-            if (!response.isSuccessful) {
-                log.warn("OpenAI visit-summary generation failed: {}", response.code)
+            // A failed call and an empty answer are the same to the caller: no summary this time.
+            val body = response.takeIf { it.isSuccessful }?.body?.string()
+            if (body == null) {
+                log.warn("Visit-summary generation failed: {}", response.code)
                 throw AiStreamException(
                     code = "AI_UNAVAILABLE",
                     message = "AI is temporarily unavailable. Please try again later."
                 )
             }
-            val body = response.body?.string() ?: throw AiStreamException("AI_UNAVAILABLE", "Empty response")
             val json = mapper.readTree(body)
             val content = json.path("choices").path(0).path("message").path("content").asText("").trim()
             return GeneratedText(unfenced(content), json.path("model").asText("").trim().ifBlank { null })

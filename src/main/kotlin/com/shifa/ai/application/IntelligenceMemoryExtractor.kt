@@ -116,7 +116,8 @@ class IntelligenceMemoryExtractor(
                 failure = e
             }
         }
-        throw failure ?: IllegalStateException("No provider for memory extraction")
+        // The list is never empty, so a failure was caught whenever no provider answered.
+        throw checkNotNull(failure) { "No provider for memory extraction" }
     }
 
     fun parseCandidates(json: String): List<IntelligenceMemoryCandidate> {
