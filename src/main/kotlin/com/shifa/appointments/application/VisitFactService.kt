@@ -9,6 +9,7 @@ import com.shifa.doctors.domain.DoctorProfile
 import com.shifa.tasks.domain.RemoteCareTask
 import java.time.Instant
 import java.time.LocalDate
+import java.time.LocalTime
 import java.util.Locale
 import org.slf4j.LoggerFactory
 import org.springframework.context.annotation.Lazy
@@ -26,6 +27,13 @@ class VisitFactService(
     @Lazy private val visitLifecycle: AppointmentVisitLifecycleService,
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
+
+    private companion object {
+        /** A drafted task with several doses a day starts at 08:00 and spreads them over the next 12 hours. */
+        val DRAFT_FIRST_DOSE: LocalTime = LocalTime.of(8, 0)
+        const val DRAFT_DOSE_WINDOW_HOURS = 12
+        const val DRAFT_DEFAULT_DAYS = 7
+    }
 
     data class VisitFactDto(
         val id: Long,
@@ -82,6 +90,8 @@ class VisitFactService(
                     text = item.text,
                     quote = item.quote,
                     scheduleHint = item.scheduleHint,
+                    timesPerDay = item.timesPerDay,
+                    durationDays = item.durationDays,
                     status = PatientVisitFact.Status.DRAFT,
                     reflectionKept = true,
                 )
@@ -97,6 +107,8 @@ class VisitFactService(
                     text = item.text,
                     quote = item.quote,
                     scheduleHint = item.scheduleHint,
+                    timesPerDay = item.timesPerDay,
+                    durationDays = item.durationDays,
                     status = PatientVisitFact.Status.DROPPED,
                     reflectionKept = false,
                     dropReason = item.dropReason,
@@ -217,6 +229,8 @@ class VisitFactService(
             fact.quote?.let { append(": \"").append(it.take(240)).append("\"") }
             fact.scheduleHint?.let { append(". Schedule: ").append(it) }
         }
+        // The spoken schedule when the doctor gave numbers; the old fixed default only when nothing was said.
+        val timesPerDay = fact.timesPerDay ?: 1
         val task = RemoteCareTask(
             doctor = doctor,
             patient = patient,
@@ -224,15 +238,21 @@ class VisitFactService(
             description = description,
             category = RemoteCareTask.Category.MEDICATION,
             status = RemoteCareTask.Status.DRAFT,
-            timesPerDay = 1,
+            timesPerDay = timesPerDay,
+            startTime = DRAFT_FIRST_DOSE.takeIf { timesPerDay > 1 },
+            intervalHours = draftIntervalHours(timesPerDay),
             startDate = LocalDate.now(),
-            durationDays = 7,
+            durationDays = fact.durationDays ?: DRAFT_DEFAULT_DAYS,
             inputType = RemoteCareTask.InputType.BOOLEAN,
             inputLabel = "Taken",
             notesRequired = false,
         )
         return taskRepository.save(task).id
     }
+
+    /** Hours between doses: 12 for two a day, 6 for three, 4 for four; none for a single dose. */
+    internal fun draftIntervalHours(timesPerDay: Int): Int? =
+        if (timesPerDay < 2) null else (DRAFT_DOSE_WINDOW_HOURS / (timesPerDay - 1)).coerceIn(1, DRAFT_DOSE_WINDOW_HOURS)
 
     private fun incrementPattern(doctorId: Long, fact: PatientVisitFact) {
         val key = normalizePatternKey(fact.factType, fact.text)

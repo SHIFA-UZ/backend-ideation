@@ -39,20 +39,21 @@ class TranscriptionServiceLanguageParamTest {
     }
 
     @Test
-    fun `without gemini client uzbek voice stays on openai path`() {
-        val svc = service()
-        org.junit.jupiter.api.Assertions.assertFalse(
-            svc.shouldUseGeminiStt("uz", TranscriptionPurpose.VOICE_UPLOAD),
-        )
-        org.junit.jupiter.api.Assertions.assertFalse(
-            svc.shouldUseGeminiStt("uz", TranscriptionPurpose.SCRIBE_PIPELINE),
-        )
+    fun `without a gemini client every recording stays on openai`() {
+        org.junit.jupiter.api.Assertions.assertFalse(service().shouldUseGeminiStt())
     }
 
     @Test
-    fun `gemini client routes uzbek and auto-detect voice uploads but not english or scribe`() {
+    fun `gemini is the first choice for every recording and language`() {
         val gemini = org.mockito.Mockito.mock(com.shifa.ai.infrastructure.GeminiSpeechClient::class.java)
         org.mockito.Mockito.`when`(gemini.isAvailable()).thenReturn(true)
+        org.mockito.Mockito.`when`(
+            gemini.transcribe(
+                org.mockito.ArgumentMatchers.any(java.io.File::class.java) ?: java.io.File("x"),
+                org.mockito.ArgumentMatchers.anyString(),
+                org.mockito.ArgumentMatchers.nullable(String::class.java),
+            ),
+        ).thenReturn(com.shifa.ai.infrastructure.GeminiSpeechClient.Transcription("Tishim og'riyapti", "uz"))
         val svc = TranscriptionService(
             OpenAiProperties().apply {
                 apiKey = "test-key"
@@ -61,11 +62,26 @@ class TranscriptionServiceLanguageParamTest {
             },
             gemini,
         )
-        org.junit.jupiter.api.Assertions.assertTrue(svc.shouldUseGeminiStt("uz", TranscriptionPurpose.VOICE_UPLOAD))
-        org.junit.jupiter.api.Assertions.assertTrue(svc.shouldUseGeminiStt(null, TranscriptionPurpose.VOICE_UPLOAD))
-        org.junit.jupiter.api.Assertions.assertFalse(svc.shouldUseGeminiStt("en", TranscriptionPurpose.VOICE_UPLOAD))
-        org.junit.jupiter.api.Assertions.assertFalse(svc.shouldUseGeminiStt("ru", TranscriptionPurpose.VOICE_UPLOAD))
-        org.junit.jupiter.api.Assertions.assertFalse(svc.shouldUseGeminiStt("uz", TranscriptionPurpose.SCRIBE_PIPELINE))
+        org.junit.jupiter.api.Assertions.assertTrue(svc.shouldUseGeminiStt())
+        assertEquals("uz-UZ", svc.geminiLanguageCode("uz"))
+        assertEquals("ru-RU", svc.geminiLanguageCode("ru"))
+        assertEquals("en-US", svc.geminiLanguageCode("en"))
+        assertNull(svc.geminiLanguageCode(null))
+
+        val audio = java.nio.file.Files.createTempFile("visit", ".m4a")
+        try {
+            // A visit recording goes to Gemini too, and the result says who transcribed it.
+            val scribe = svc.transcribe(audio, "ru", TranscriptionPurpose.SCRIBE_PIPELINE)
+            assertEquals("Tishim og'riyapti", scribe.transcript)
+            assertEquals("gemini", scribe.provider)
+            org.mockito.Mockito.verify(gemini).transcribe(
+                org.mockito.ArgumentMatchers.any(java.io.File::class.java) ?: java.io.File("x"),
+                org.mockito.ArgumentMatchers.anyString(),
+                org.mockito.ArgumentMatchers.eq("ru-RU"),
+            )
+        } finally {
+            java.nio.file.Files.deleteIfExists(audio)
+        }
     }
 
     @Test

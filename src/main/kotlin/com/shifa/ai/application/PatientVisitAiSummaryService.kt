@@ -4,6 +4,9 @@ import tools.jackson.module.kotlin.jacksonObjectMapper
 import com.shifa.ai.domain.PatientVisitAiSummary
 import com.shifa.ai.infrastructure.OpenAiResponsesService
 import com.shifa.ai.infrastructure.PatientVisitAiSummaryRepository
+import com.shifa.appointments.application.AppointmentDocumentationComposer
+import com.shifa.appointments.domain.Appointment
+import com.shifa.appointments.domain.ConsultationNote
 import com.shifa.notifications.domain.Notification
 import com.shifa.shared.config.OpenAiProperties
 import java.nio.charset.StandardCharsets
@@ -40,6 +43,11 @@ class PatientVisitAiSummaryService(
     @Qualifier("scribeTaskExecutor")
     private val jobExecutor: Executor
 ) {
+    private companion object {
+        /** The length of the `model_version` column. */
+        const val MODEL_VERSION_MAX = 64
+    }
+
     private val mapper = jacksonObjectMapper()
     private val inFlightJobs = ConcurrentHashMap.newKeySet<String>()
 
@@ -54,6 +62,10 @@ class PatientVisitAiSummaryService(
         val patient = appointment.patient
         val lang = (language ?: patient.language ?: "en").lowercase().take(8)
         val jobKey = "$appointmentId:$lang"
+
+        // The patient's summary is written once the visit has ended, from what the doctor saved: a visit still under
+        // way has only a half-written note, and the AI scribe's own note is not a source.
+        if (appointment.status != Appointment.Status.COMPLETED || doctorNote(appointmentId) == null) return
 
         val existing = summaryRepo.findByAppointmentIdAndLanguage(appointmentId, lang)
         if (!force && existing?.status == PatientVisitAiSummary.Status.READY) {
@@ -104,7 +116,7 @@ class PatientVisitAiSummaryService(
         val patient = appointment.patient
         val lang = (language ?: patient.language ?: "en").lowercase().take(8)
 
-        val note = consultationNoteRepo.findFirstByAppointmentIdOrderByCreatedAtDesc(appointmentId)
+        val note = doctorNote(appointmentId)
             ?: throw IllegalStateException("No finalized consultation note found for appointment")
 
         val sourceText = buildString {
@@ -139,11 +151,13 @@ class PatientVisitAiSummaryService(
         summaryRepo.save(record)
 
         return try {
-            val json = openAi.generatePatientVisitSummary(sourceText, lang)
+            val generated = openAi.generatePatientVisitSummaryWithModel(sourceText, lang)
+            val json = generated.text
             mapper.readTree(json) // validate JSON
             record.status = PatientVisitAiSummary.Status.READY
             record.contentJson = json
-            record.modelVersion = openAiProps.model
+            // The model that wrote this text (Gemini, or OpenAI after a fallback), not the one configured.
+            record.modelVersion = (generated.model ?: openAiProps.model).take(MODEL_VERSION_MAX)
             record.generatedAt = Instant.now()
             record.updatedAt = Instant.now()
             val saved = summaryRepo.save(record)
@@ -183,6 +197,15 @@ class PatientVisitAiSummaryService(
         val summaryJson = mapper.writeValueAsString(summary.content)
         return openAi.answerPatientVisitQuestion(summaryJson, question.trim(), summary.language)
     }
+
+    /**
+     * The latest note the doctor saved. The AI scribe's own note is left out: the patient's summary is built only
+     * from what the doctor wrote or accepted.
+     */
+    private fun doctorNote(appointmentId: Long): ConsultationNote? =
+        AppointmentDocumentationComposer.doctorNotes(
+            consultationNoteRepo.findByAppointmentIdOrderByCreatedAtAsc(appointmentId),
+        ).lastOrNull()
 
     private fun pushSummaryReady(appointmentId: Long, summary: PatientVisitAiSummary) {
         val appointment = appointmentRepo.findByIdWithDoctorAndPatient(appointmentId).orElse(null) ?: return

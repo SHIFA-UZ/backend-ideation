@@ -35,6 +35,7 @@ class ScribePipelineServiceTest {
     private val docs = mock(AppointmentDocumentationService::class.java)
     private val visitSummaries = mock(PatientVisitAiSummaryService::class.java)
     private val visitFacts = mock(VisitFactService::class.java)
+    private val visitTranscripts = mock(VisitTranscriptService::class.java)
 
     private val service = ScribePipelineService(
         recordings,
@@ -48,7 +49,19 @@ class ScribePipelineServiceTest {
         docs,
         visitSummaries,
         visitFacts,
+        visitTranscripts,
     )
+
+    @Test
+    fun `a visit is transcribed in the patient's language, Uzbek when it is not set`() {
+        org.junit.jupiter.api.Assertions.assertEquals("uz", ScribePipelineService.scribeLanguageHint(null))
+        org.junit.jupiter.api.Assertions.assertEquals("uz", ScribePipelineService.scribeLanguageHint(""))
+        org.junit.jupiter.api.Assertions.assertEquals("uz", ScribePipelineService.scribeLanguageHint("uz-Cyrl"))
+        org.junit.jupiter.api.Assertions.assertEquals("uz", ScribePipelineService.scribeLanguageHint("de"))
+        org.junit.jupiter.api.Assertions.assertEquals("ru", ScribePipelineService.scribeLanguageHint(" RU "))
+        org.junit.jupiter.api.Assertions.assertEquals("ru", ScribePipelineService.scribeLanguageHint("russian"))
+        org.junit.jupiter.api.Assertions.assertEquals("en", ScribePipelineService.scribeLanguageHint("en"))
+    }
 
     @Test
     fun `does not download or transcribe when a scribe draft already exists`() {
@@ -142,7 +155,7 @@ class ScribePipelineServiceTest {
         )
         `when`(summaries.formatAsScribeNote(anyValue(), anyString())).thenReturn("formatted")
         `when`(
-            drafts.createDraft(anyLong(), anyValue(), anyValue(), anyString(), anyString())
+            drafts.createDraft(anyLong(), anyValue(), anyValue(), anyString(), anyString(), anyValue())
         ).thenAnswer {
             created.set(true)
             mock(AiDraftNote::class.java)

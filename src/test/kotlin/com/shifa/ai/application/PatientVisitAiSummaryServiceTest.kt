@@ -4,6 +4,7 @@ import com.shifa.ai.domain.PatientVisitAiSummary
 import com.shifa.ai.infrastructure.OpenAiResponsesService
 import com.shifa.ai.infrastructure.PatientVisitAiSummaryRepository
 import com.shifa.appointments.domain.Appointment
+import com.shifa.appointments.domain.ConsultationNote
 import com.shifa.notifications.application.NotificationService
 import com.shifa.patients.domain.PatientProfile
 import com.shifa.shared.config.OpenAiProperties
@@ -77,6 +78,7 @@ class PatientVisitAiSummaryServiceTest {
     @Test
     fun `starts generation only once when called twice before a row exists`() {
         stubAppointment()
+        stubNotes(note("MANUAL"))
         `when`(summaries.findByAppointmentIdAndLanguage(42L, "uz")).thenReturn(null)
         `when`(summaries.save(anyValue())).thenAnswer {
             savedRows.incrementAndGet()
@@ -90,14 +92,47 @@ class PatientVisitAiSummaryServiceTest {
         assertEquals(1, savedRows.get())
     }
 
-    private fun stubAppointment() {
+    @Test
+    fun `the AI scribe's own note alone starts nothing`() {
+        stubAppointment()
+        stubNotes(note("AI_DRAFT"))
+        `when`(summaries.findByAppointmentIdAndLanguage(42L, "uz")).thenReturn(null)
+
+        service.enqueueGeneration(42L, "uz", force = false)
+
+        assertEquals(0, startedJobs.get())
+        assertEquals(0, savedRows.get())
+    }
+
+    @Test
+    fun `a visit still under way starts nothing`() {
+        val appointment = stubAppointment()
+        `when`(appointment.status).thenReturn(Appointment.Status.IN_PROGRESS)
+        stubNotes(note("MANUAL"))
+        `when`(summaries.findByAppointmentIdAndLanguage(42L, "uz")).thenReturn(null)
+
+        service.enqueueGeneration(42L, "uz", force = false)
+
+        assertEquals(0, startedJobs.get())
+    }
+
+    private fun note(source: String) =
+        ConsultationNote(doctorId = 1, patientId = 9, appointmentId = 42, body = "Rest, fluids", source = source)
+
+    private fun stubNotes(vararg list: ConsultationNote) {
+        `when`(notes.findByAppointmentIdOrderByCreatedAtAsc(42L)).thenReturn(list.toList())
+    }
+
+    private fun stubAppointment(): Appointment {
         val appointment = mock(Appointment::class.java)
         val patient = mock(PatientProfile::class.java)
         `when`(appointment.id).thenReturn(42L)
+        `when`(appointment.status).thenReturn(Appointment.Status.COMPLETED)
         `when`(appointment.patient).thenReturn(patient)
         `when`(patient.id).thenReturn(9L)
         `when`(patient.language).thenReturn("uz")
         `when`(appointments.findByIdWithDoctorAndPatient(42L)).thenReturn(Optional.of(appointment))
+        return appointment
     }
 
     @Suppress("UNCHECKED_CAST")

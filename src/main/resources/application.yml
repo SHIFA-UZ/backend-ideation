@@ -215,7 +215,8 @@ openai:
   tts-voice: sage
   tts-speed: 0.92
 
-# Shifa Intelligence LLM routing (provider-agnostic morning assistant).
+# LLM routing for Shifa Intelligence and the visit scribe's text steps (SOAP summary, visit facts).
+# Gemini is the main provider in every language, OpenAI the fallback (the founder's call, 2026-12-05).
 # A provider is used only when it has a non-blank API key, so a deployment without GEMINI_API_KEY / XAI_API_KEY
 # stays OpenAI-only. Set enabled: false to keep a key without sending traffic.
 ai:
@@ -233,6 +234,8 @@ ai:
       project-id: proj_8C1hsZRHlyXzKDUc5SeSbKEq
       chat-model: gpt-4o-mini
       timeout-ms: 45000
+      # A ceiling only: a call still gets what it asks for (Intelligence 220 to 600, the scribe summary 2000).
+      max-output-tokens: 4096
       daily-token-budget: 0
       monthly-token-budget: 0
     gemini:
@@ -243,6 +246,7 @@ ai:
       # current OpenAI-compat example and matches the working Gemini 3.x speech models.
       chat-model: gemini-3.8-flash
       timeout-ms: 45000
+      max-output-tokens: 4096
       daily-token-budget: 0
       monthly-token-budget: 0
     grok:
@@ -261,19 +265,22 @@ ai:
         - openai
     ru:
       default:
+        - gemini
         - openai
-        - grok
     en:
       default:
+        - gemini
         - openai
-        - grok
   memory:
     enabled: true
-    extraction-provider: openai
+    extraction-provider: gemini
+    extraction-fallback-provider: openai
     max-retrieved: 5
     min-confidence: 0.7
     temporary-ttl-minutes: 120
   speech:
+    # "gemini" sends every recording (dictation, Intelligence voice, the visit scribe) to Gemini first in every
+    # language; OpenAI transcribes when Gemini fails. Any other value keeps all speech-to-text on OpenAI.
     uzbek-provider: gemini
     stt-model: gemini-3.5-transcribe
     tts-model: gemini-3.8-flash-lite-tts

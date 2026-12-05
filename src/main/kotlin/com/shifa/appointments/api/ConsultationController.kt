@@ -82,17 +82,27 @@ class ConsultationController(
             )
         }
 
+        // The visit is transcribed in the patient's language; `language` is the app's interface language and
+        // says nothing about what is spoken in the room (an English interface produced unreadable Uzbek notes).
+        val scribeLanguage = ScribePipelineService.scribeLanguageHint(appointment.patient.language)
+
         // Trigger async pipeline (pipeline will cleanup temp file when done)
         scribePipelineService.processInPersonRecording(
             appointmentId = appointmentId,
             doctorId = doctor.id,
             patientId = appointment.patient.id,
             localFilePath = tempPath,
-            languageHint = language
+            languageHint = scribeLanguage
         )
 
         val jobId = UUID.randomUUID().toString()
-        log.info("Scribe recording uploaded: appointmentId={}, jobId={}", appointmentId, jobId)
+        log.info(
+            "Scribe recording uploaded: appointmentId={}, jobId={}, scribeLanguage={}, appLanguage={}",
+            appointmentId,
+            jobId,
+            scribeLanguage,
+            language?.take(8),
+        )
 
         return ResponseEntity.status(HttpStatus.ACCEPTED).body(
             mapOf(

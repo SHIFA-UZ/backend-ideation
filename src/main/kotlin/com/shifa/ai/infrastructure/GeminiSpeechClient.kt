@@ -67,7 +67,7 @@ class GeminiSpeechClient(
             throw IllegalStateException("Gemini STT returned empty transcript")
         }
         log.info("gemini_stt model={} chars={} langHint={}", model, text.length, languageBcp47 ?: "auto")
-        return Transcription(transcript = text, language = languageBcp47?.take(2))
+        return Transcription(transcript = text, language = languageBcp47?.take(2), model = model)
     }
 
     fun speak(text: String, style: String): SpeechAudio {
@@ -125,7 +125,7 @@ class GeminiSpeechClient(
         }
     }
 
-    data class Transcription(val transcript: String, val language: String?)
+    data class Transcription(val transcript: String, val language: String?, val model: String? = null)
     data class SpeechAudio(val bytes: ByteArray, val contentType: String)
     class GeminiSpeechException(val httpStatus: Int, message: String) : RuntimeException(message)
 

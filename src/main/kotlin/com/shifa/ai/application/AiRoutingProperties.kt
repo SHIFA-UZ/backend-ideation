@@ -54,14 +54,17 @@ class AiRoutingProperties {
         var enabled: Boolean = true
         /** Provider id used for memory candidate extraction (never the doctor-facing route). */
         var extractionProvider: String = "openai"
+        /** Asked when [extractionProvider] is not configured or its call fails; blank for none. */
+        var extractionFallbackProvider: String = ""
         var maxRetrieved: Int = 5
         var minConfidence: Double = 0.7
         var temporaryTtlMinutes: Long = 120
     }
 
     /**
-     * Intelligence voice. Uzbek (and auto-detect mic) uses Gemini speech models when a Gemini key exists.
-     * English/Russian TTS and scribe STT stay on OpenAI.
+     * Speech. With [uzbekProvider] "gemini" and a Gemini key, Gemini transcribes every recording in every language
+     * (dictation, Intelligence voice, the visit scribe) and OpenAI is the fallback. Spoken replies: Uzbek uses
+     * Gemini, English and Russian use OpenAI.
      */
     class Speech {
         var uzbekProvider: String = "gemini"

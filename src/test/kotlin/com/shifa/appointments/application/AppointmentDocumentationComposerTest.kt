@@ -9,7 +9,7 @@ import org.junit.jupiter.api.Test
 
 class AppointmentDocumentationComposerTest {
     @Test
-    fun `scribe notes appear before doctor notes`() {
+    fun `the patient document holds the doctor's notes and never the AI scribe's own note`() {
         val scribe = ConsultationNote(
             doctorId = 1,
             patientId = 2,
@@ -25,11 +25,8 @@ class AppointmentDocumentationComposerTest {
             source = "MANUAL",
         )
         val composed = AppointmentDocumentationComposer.compose(listOf(doctor, scribe), "en")
-        val scribeAt = composed.indexOf("SOAP protocol and transcript")
-        val doctorAt = composed.indexOf("Follow up in 1 week")
-        assertTrue(scribeAt >= 0 && doctorAt > scribeAt)
-        assertTrue(composed.contains("AI Scribe"))
-        assertTrue(composed.contains("Doctor notes"))
+        assertEquals("Doctor notes\n\nFollow up in 1 week", composed)
+        assertEquals("", AppointmentDocumentationComposer.compose(listOf(scribe), "en"))
     }
 
     @Test
