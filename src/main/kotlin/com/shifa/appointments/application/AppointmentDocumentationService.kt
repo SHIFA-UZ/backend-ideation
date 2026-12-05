@@ -23,7 +23,8 @@ import org.springframework.transaction.annotation.Transactional
 
 
 /**
- * Creates or replaces the appointment documentation PDF (AI scribe first, doctor notes after).
+ * Creates or replaces the appointment documentation PDF from the doctor's notes (the AI scribe's note stays out,
+ * see [AppointmentDocumentationComposer]).
  */
 @Service
 class AppointmentDocumentationService(

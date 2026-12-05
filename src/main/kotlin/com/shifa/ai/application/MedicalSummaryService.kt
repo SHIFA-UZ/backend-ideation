@@ -15,14 +15,23 @@ import org.springframework.stereotype.Service
 import java.time.Duration
 
 /**
- * Converts consultation transcript into structured SOAP clinical notes.
+ * Converts consultation transcript into structured SOAP clinical notes: one recording gives all four sections.
+ * The routed providers answer first (Gemini, then OpenAI: [ScribeLlm]); the direct OpenAI request below is what is
+ * left when neither did.
  */
 @Service
 class MedicalSummaryService(
-    private val openAiProps: OpenAiProperties
+    private val openAiProps: OpenAiProperties,
+    private val scribeLlm: ScribeLlm? = null,
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
     private val mapper = jacksonObjectMapper()
+
+    private companion object {
+        /** Room for the fields of an Uzbek or Russian note; 900 cut the JSON off mid-string. */
+        const val SUMMARY_MAX_TOKENS = 2000
+        const val MAX_PLAIN_BODY_CHARS = 2000
+    }
 
     private val client = OkHttpClient.Builder()
         .connectTimeout(Duration.ofSeconds(30))
@@ -41,6 +50,10 @@ class MedicalSummaryService(
         val plan: String?,
         val body: String,
         val aiRecommendations: String? = null,
+        /** What the doctor found on examination, said out loud. */
+        val objective: String? = null,
+        /** The model that wrote the summary. */
+        val model: String? = null,
     )
 
     private fun systemPrompt(language: OutputLanguage): String {
@@ -62,15 +75,16 @@ Ignore and omit:
 - Isolated medical terms that are not part of a real question or answer.
 - Rhetorical checks such as "X dedimi?" / "did they mention X?" — those are NOT prescriptions.
 
-Output ONLY valid JSON with these keys: subjective, assessment, plan, aiRecommendations, body.
+Output ONLY valid JSON with these keys: subjective, objective, assessment, plan, aiRecommendations.
 - subjective: Symptoms and history the PATIENT stated. Empty string if none.
+- objective: Only what the DOCTOR said out loud about the examination: what was seen, measured or tested (findings, vital signs, test results read out). Empty string if none. Never infer findings.
 - assessment: Only conclusions the DOCTOR stated out loud. If the doctor did not state an assessment, empty string. Do not infer causes ("might be the stomach") unless the doctor said that.
 - plan: Only next steps, drugs, or referrals the DOCTOR clearly ordered or the patient confirmed they already take. Empty string if none were spoken.
 - aiRecommendations: Optional suggestions YOU want to add that were NOT spoken. Every sentence MUST start with "[AI recommendation]". Empty string if you add nothing.
-- body: Spoken-only SOAP in one block. Do not copy aiRecommendations into body.
 
-Be concise. Preserve medical terms that were actually spoken.
-If the transcript is empty or only noise, return empty strings for all fields except body.
+Each statement belongs in exactly one field; do not repeat it in another.
+Be concise. Preserve medical terms, tooth numbers, drug names and doses exactly as they were spoken.
+If the transcript is empty or only noise, return empty strings for all fields.
 """.trimIndent()
     }
 
@@ -83,21 +97,39 @@ If the transcript is empty or only noise, return empty strings for all fields ex
         }
         val spokenTranscript = TranscriptPromptLeakStripper.strip(request.transcript)
 
-        val payload = mapper.writeValueAsString(
-            mapOf(
-                "model" to openAiProps.model,
-                "stream" to false,
-                "messages" to listOf(
-                    mapOf("role" to "system", "content" to systemPrompt(request.language)),
-                    mapOf(
-                        "role" to "user",
-                        "content" to "Spoken visit transcript (ignore any remaining keyword lists):\n\n$spokenTranscript",
-                    ),
-                ),
-                "temperature" to 0.0,
-                "max_tokens" to 900
-            )
+        log.info("Summarizing transcript: {} chars", request.transcript.length)
+
+        val routed = scribeLlm?.complete(
+            system = systemPrompt(request.language),
+            user = userPrompt(spokenTranscript),
+            language = request.language,
+            maxTokens = SUMMARY_MAX_TOKENS,
         )
+        if (routed != null) return parseSummaryResponse(routed.text).copy(model = routed.model)
+        // JSON mode keeps the answer parseable; a model that refuses the parameter (HTTP 400) is asked again without it.
+        val content = requestSummary(request.language, spokenTranscript, jsonMode = true)
+            ?: requestSummary(request.language, spokenTranscript, jsonMode = false)
+            ?: error("Medical summary failed: 400")
+        return parseSummaryResponse(content).copy(model = openAiProps.model)
+    }
+
+    private fun userPrompt(spokenTranscript: String): String =
+        "Spoken visit transcript (ignore any remaining keyword lists):\n\n$spokenTranscript"
+
+    /** The model's answer text, or null when the API answered 400 to a JSON-mode request. */
+    private fun requestSummary(language: OutputLanguage, spokenTranscript: String, jsonMode: Boolean): String? {
+        val body = mutableMapOf<String, Any>(
+            "model" to openAiProps.model,
+            "stream" to false,
+            "messages" to listOf(
+                mapOf("role" to "system", "content" to systemPrompt(language)),
+                mapOf("role" to "user", "content" to userPrompt(spokenTranscript)),
+            ),
+            "temperature" to 0.0,
+            "max_tokens" to SUMMARY_MAX_TOKENS,
+        )
+        if (jsonMode) body["response_format"] = mapOf("type" to "json_object")
+        val payload = mapper.writeValueAsString(body)
 
         val httpRequest = Request.Builder()
             .url("https://api.openai.com/v1/chat/completions")
@@ -107,49 +139,70 @@ If the transcript is empty or only noise, return empty strings for all fields ex
             .post(payload.toRequestBody("application/json".toMediaType()))
             .build()
 
-        log.info("Summarizing transcript: {} chars", request.transcript.length)
-
         client.newCall(httpRequest).execute().use { response ->
             if (!response.isSuccessful) {
-                val body = response.body?.string() ?: ""
+                val errorBody = response.body?.string() ?: ""
                 log.error("Medical summary API error: {}", response.code)
-                log.debug("Medical summary API error body: {}", body)
+                log.debug("Medical summary API error body: {}", errorBody)
+                if (jsonMode && response.code == 400) return null
                 throw RuntimeException("Medical summary failed: ${response.code}")
             }
-
-            val body = response.body?.string() ?: "{}"
-            val json = mapper.readTree(body)
-            val content = json.path("choices").path(0).path("message").path("content").asText("")
-
-            return parseSummaryResponse(content, request.transcript)
+            val json = mapper.readTree(response.body?.string() ?: "{}")
+            return json.path("choices").path(0).path("message").path("content").asText("")
         }
     }
 
-    private fun parseSummaryResponse(content: String, fallbackTranscript: String): ScribeSummaryResult {
-        return try {
-            // Try to extract JSON from response (model might wrap in markdown)
-            val jsonStr = content
-                .replace(Regex("```json\\s*"), "")
-                .replace(Regex("```\\s*"), "")
-                .trim()
-            val parsed = mapper.readValue<Map<String, String?>>(jsonStr)
-            ScribeSummaryResult(
+    /**
+     * Reads the model's JSON answer. An answer that is not valid JSON (cut off at the token limit, for example) is
+     * never stored as it is: the fields that arrived complete are kept and the rest is left empty, so raw JSON can
+     * not reach a note or a patient document.
+     */
+    internal fun parseSummaryResponse(content: String): ScribeSummaryResult {
+        // The model might wrap the JSON in a markdown fence.
+        val jsonStr = content
+            .replace(Regex("```json\\s*"), "")
+            .replace(Regex("```\\s*"), "")
+            .trim()
+        val parsed: Map<String, String?>? = try {
+            mapper.readValue<Map<String, String?>>(jsonStr)
+        } catch (e: Exception) {
+            log.warn("Could not parse summary JSON ({})", e.javaClass.simpleName)
+            null
+        }
+        if (parsed != null) {
+            return ScribeSummaryResult(
                 subjective = parsed["subjective"]?.takeIf { it.isNotBlank() },
                 assessment = parsed["assessment"]?.takeIf { it.isNotBlank() },
                 plan = parsed["plan"]?.takeIf { it.isNotBlank() },
                 aiRecommendations = parsed["aiRecommendations"]?.takeIf { it.isNotBlank() },
-                body = parsed["body"]?.takeIf { it.isNotBlank() }
-                    ?: content.take(2000).trim()
-            )
-        } catch (e: Exception) {
-            log.warn("Could not parse summary JSON, using raw content ({})", e.javaClass.simpleName)
-            ScribeSummaryResult(
-                subjective = null,
-                assessment = null,
-                plan = null,
-                body = content.take(2000).trim().ifBlank { fallbackTranscript.take(2000) }
+                body = parsed["body"]?.trim().orEmpty(),
+                objective = parsed["objective"]?.takeIf { it.isNotBlank() },
             )
         }
+        if (!jsonStr.startsWith("{")) {
+            // Plain prose instead of JSON: usable as the note's body.
+            return ScribeSummaryResult(null, null, null, body = jsonStr.take(MAX_PLAIN_BODY_CHARS).trim())
+        }
+        return ScribeSummaryResult(
+            subjective = completeField(jsonStr, "subjective"),
+            assessment = completeField(jsonStr, "assessment"),
+            plan = completeField(jsonStr, "plan"),
+            aiRecommendations = completeField(jsonStr, "aiRecommendations"),
+            body = completeField(jsonStr, "body").orEmpty(),
+            objective = completeField(jsonStr, "objective"),
+        )
+    }
+
+    /** A string field of broken JSON, only when its closing quote arrived; a field cut off midway is dropped. */
+    private fun completeField(json: String, key: String): String? {
+        val raw = Regex("\"" + key + "\"\\s*:\\s*\"((?:[^\"\\\\]|\\\\.)*)\"")
+            .find(json)?.groupValues?.get(1) ?: return null
+        val text = try {
+            mapper.readValue<String>("\"" + raw + "\"")
+        } catch (e: Exception) {
+            return null
+        }
+        return text.trim().takeIf { it.isNotBlank() }
     }
 
     /**
@@ -159,6 +212,9 @@ If the transcript is empty or only noise, return empty strings for all fields ex
         return buildString {
             result.subjective?.takeIf { it.isNotBlank() }?.let {
                 append("SUBJECTIVE:\n$it\n\n")
+            }
+            result.objective?.takeIf { it.isNotBlank() }?.let {
+                append("OBJECTIVE:\n$it\n\n")
             }
             result.assessment?.takeIf { it.isNotBlank() }?.let {
                 append("ASSESSMENT:\n$it\n\n")
@@ -175,6 +231,10 @@ If the transcript is empty or only noise, return empty strings for all fields ex
             if (isEmpty()) append("(No content)")
             val transcriptText = transcript?.trim().orEmpty()
             if (transcriptText.isNotEmpty()) {
+                // One blank line before the transcript, with or without a free-text body before it.
+                val head = toString().trimEnd()
+                clear()
+                append(head)
                 if (isNotEmpty()) append("\n\n")
                 append("TRANSCRIPT:\n")
                 append(transcriptText)

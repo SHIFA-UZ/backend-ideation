@@ -21,9 +21,9 @@ import java.nio.file.Path
 import java.time.Duration
 
 /**
- * Speech-to-text. Intelligence / voice uploads in Uzbek (or auto-detect) use Gemini
- * [gemini-3.5-transcribe] when a Gemini key is configured; otherwise OpenAI
- * [OpenAiProperties.transcriptionModel]. Scribe stays on OpenAI.
+ * Speech-to-text. Gemini (`ai.speech.stt-model`) transcribes every recording, in every language, when a Gemini key
+ * is configured: dictation, Intelligence voice and the visit scribe. OpenAI [OpenAiProperties.transcriptionModel]
+ * is the fallback when Gemini is not configured or a Gemini call fails.
  */
 @Service
 class TranscriptionService(
@@ -49,7 +49,12 @@ class TranscriptionService(
     data class TranscriptionResult(
         val transcript: String,
         val language: String? = null,
-        val durationSeconds: Double? = null
+        val durationSeconds: Double? = null,
+        /** The speech service's own text, before the medical clean-up and the prompt-leak strip. */
+        val rawTranscript: String? = null,
+        /** Which service transcribed: "gemini" or "openai". */
+        val provider: String? = null,
+        val model: String? = null,
     )
 
     /**
@@ -79,21 +84,24 @@ class TranscriptionService(
             else -> null
         }
 
-        if (shouldUseGeminiStt(normalizedLanguageHint, purpose)) {
+        if (shouldUseGeminiStt()) {
             try {
                 val gemini = geminiSpeech!!.transcribe(
                     file = file,
                     mimeType = mimeTypeOf(file),
-                    languageBcp47 = if (normalizedLanguageHint == "uz") "uz-UZ" else null,
+                    languageBcp47 = geminiLanguageCode(normalizedLanguageHint),
                 )
                 val stripped = TranscriptPromptLeakStripper.strip(gemini.transcript).ifBlank { gemini.transcript }
                 log.info("Transcription complete (gemini): {} chars", stripped.length)
                 return TranscriptionResult(
                     transcript = stripped,
                     language = gemini.language ?: normalizedLanguageHint,
+                    rawTranscript = gemini.transcript,
+                    provider = "gemini",
+                    model = gemini.model,
                 )
             } catch (e: Exception) {
-                log.warn("gemini_stt_fallback_openai reason={}", e.javaClass.simpleName)
+                log.warn("gemini_stt_fallback_openai purpose={} reason={}", purpose, e.javaClass.simpleName)
             }
         }
 
@@ -154,7 +162,7 @@ class TranscriptionService(
             purpose
         )
 
-        return executeTranscription(request, normalizedLanguageHint, purpose) {
+        return executeTranscription(request, normalizedLanguageHint, purpose, modelId) {
             if (apiLanguageParam == null) return@executeTranscription null
             log.info("Retrying transcription without language= param (hint={})", normalizedLanguageHint)
             val retryBody = MultipartBody.Builder()
@@ -186,11 +194,15 @@ class TranscriptionService(
      * Uzbek (`uz`) and other unlisted codes rely on [MedicalBiasPrompt] only — gpt-4o-transcribe
      * may reject `language=uz` (see README: OPENAI_TRANSCRIPTION_SEND_LANG).
      */
-    /** Intelligence auto-detect (no hint) and explicit Uzbek use Gemini; en/ru and scribe stay OpenAI. */
-    internal fun shouldUseGeminiStt(normalizedHint: String?, purpose: TranscriptionPurpose): Boolean {
-        if (geminiSpeech?.isAvailable() != true) return false
-        if (purpose != TranscriptionPurpose.VOICE_UPLOAD) return false
-        return normalizedHint == null || normalizedHint == "uz"
+    /** Gemini is the first choice for every recording and language; without a Gemini key everything stays on OpenAI. */
+    internal fun shouldUseGeminiStt(): Boolean = geminiSpeech?.isAvailable() == true
+
+    /** The language tag Gemini is told to expect; null lets it detect the language. */
+    internal fun geminiLanguageCode(normalizedHint: String?): String? = when (normalizedHint) {
+        "uz" -> "uz-UZ"
+        "ru" -> "ru-RU"
+        "en" -> "en-US"
+        else -> null
     }
 
     private fun mimeTypeOf(file: File): String {
@@ -220,6 +232,7 @@ class TranscriptionService(
         request: Request,
         normalizedLanguageHint: String?,
         purpose: TranscriptionPurpose,
+        modelId: String,
         buildRetryWithoutLanguage: () -> Request?
     ): TranscriptionResult {
         httpClientTranscribe.newCall(request).execute().use { response ->
@@ -229,7 +242,7 @@ class TranscriptionService(
                 log.debug("OpenAI transcription API error body: {}", body)
                 val retry = buildRetryWithoutLanguage()
                 if (retry != null && shouldRetryWithoutLanguage(response.code, body)) {
-                    return executeTranscription(retry, normalizedLanguageHint, purpose) { null }
+                    return executeTranscription(retry, normalizedLanguageHint, purpose, modelId) { null }
                 }
                 throw TranscriptionFailedException(response.code, body)
             }
@@ -242,7 +255,10 @@ class TranscriptionService(
 
             val rawOutcome = TranscriptionResult(
                 transcript = text,
-                language = json["language"] as? String
+                language = json["language"] as? String,
+                rawTranscript = text,
+                provider = "openai",
+                model = modelId,
             )
 
             return applyMedicalCleanupIfEnabled(rawOutcome, normalizedLanguageHint, purpose)

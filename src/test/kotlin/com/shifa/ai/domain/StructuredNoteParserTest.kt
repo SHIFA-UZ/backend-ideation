@@ -46,4 +46,27 @@ class StructuredNoteParserTest {
         assertEquals("Continue current medicines", parsed.plan)
         assertNull(parsed.body)
     }
+
+    @Test
+    fun `objective findings stay out of the assessment`() {
+        val parsed = StructuredNoteParser.parse(
+            """
+            SUBJECTIVE:
+            Toothache for three days
+
+            OBJECTIVE:
+            Deep caries on tooth 46, percussion painful
+
+            PLAN:
+            X-ray, filling
+
+            TRANSCRIPT:
+            Doctor: open wide.
+            """.trimIndent()
+        )
+        assertEquals("Toothache for three days", parsed.subjective)
+        assertEquals("Deep caries on tooth 46, percussion painful", parsed.objective)
+        assertNull(parsed.assessment)
+        assertEquals("X-ray, filling", parsed.plan)
+    }
 }

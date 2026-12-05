@@ -73,6 +73,9 @@ enum class LlmPurpose {
     TOOL_LOOP,
     SPOKEN_REPLY,
     MEMORY_EXTRACT,
+
+    /** The visit scribe's text steps: the SOAP summary and the visit facts. */
+    SCRIBE,
 }
 
 /** Deterministic request category used for optional per-category routes. */

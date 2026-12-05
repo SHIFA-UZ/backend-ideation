@@ -14,8 +14,8 @@ import java.time.Duration
 
 /**
  * Intelligence spoken replies.
- * Uzbek uses Gemini TTS ([gemini-3.8-flash-lite-tts]) when a Gemini key is configured;
- * English/Russian stay on OpenAI tts-1. Gemini failure falls back to OpenAI so voice still works.
+ * Every language uses Gemini TTS (`ai.speech.tts-model`) when a Gemini key is configured;
+ * a Gemini failure falls back to OpenAI tts-1 so voice still works.
  */
 @Service
 class TextToSpeechService(
@@ -40,11 +40,11 @@ class TextToSpeechService(
         if (cleaned.isBlank()) {
             throw IllegalArgumentException("text is required")
         }
-        if (language == OutputLanguage.UZ && geminiSpeech?.isAvailable() == true) {
+        if (geminiSpeech?.isAvailable() == true) {
             try {
                 val audio = geminiSpeech.speak(
                     text = paceForSpeech(cleaned),
-                    style = "Calm professional clinic assistant. Speak natural Northern Uzbek. Short sentences.",
+                    style = geminiStyle(language),
                 )
                 return SpeechResult(audioBytes = audio.bytes, contentType = audio.contentType)
             } catch (e: Exception) {
@@ -73,6 +73,12 @@ class TextToSpeechService(
             voice = voice,
             withInstructions = false,
         )
+    }
+
+    internal fun geminiStyle(language: OutputLanguage): String = when (language) {
+        OutputLanguage.UZ -> "Calm professional clinic assistant. Speak natural Northern Uzbek. Short sentences."
+        OutputLanguage.RU -> "Calm professional clinic assistant. Speak natural Russian. Short sentences."
+        OutputLanguage.EN -> "Calm professional clinic assistant. Speak clear, natural English. Short sentences."
     }
 
     /** Semicolons make tts-1 run through a list in one breath. Periods add a normal pause. */

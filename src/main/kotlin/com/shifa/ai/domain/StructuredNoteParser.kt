@@ -10,7 +10,9 @@ object StructuredNoteParser {
         val subjective: String?,
         val assessment: String?,
         val plan: String?,
-        val body: String?
+        val body: String?,
+        /** Examination findings. Notes have no column for them, so the caller keeps them in the note's full text. */
+        val objective: String? = null,
     )
 
     private val SECTION_TO_FIELD = mapOf(
@@ -18,7 +20,7 @@ object StructuredNoteParser {
         "ASSESSMENT" to "assessment",
         "POSSIBLE CAUSES" to "assessment",
         "SUBJECTIVE" to "subjective",
-        "OBJECTIVE" to "assessment",
+        "OBJECTIVE" to "objective",
         "PLAN" to "plan",
         "NEXT STEPS" to "plan",
         "QUESTIONS" to "plan",
@@ -56,8 +58,9 @@ object StructuredNoteParser {
         val subjective = sections["subjective"]?.joinToString("\n")?.trim()?.ifBlank { null }
         val assessment = sections["assessment"]?.joinToString("\n")?.trim()?.ifBlank { null }
         val plan = sections["plan"]?.joinToString("\n")?.trim()?.ifBlank { null }
+        val objective = sections["objective"]?.joinToString("\n")?.trim()?.ifBlank { null }
         val hasStructured = subjective != null || assessment != null || plan != null
         val body = if (hasStructured) null else fullText.trim()
-        return ParsedNote(subjective = subjective, assessment = assessment, plan = plan, body = body)
+        return ParsedNote(subjective = subjective, assessment = assessment, plan = plan, body = body, objective = objective)
     }
 }

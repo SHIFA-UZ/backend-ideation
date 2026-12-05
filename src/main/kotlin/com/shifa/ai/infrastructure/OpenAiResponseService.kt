@@ -1,5 +1,6 @@
 package com.shifa.ai.infrastructure
 
+import com.shifa.ai.application.AiRoutingProperties
 import com.shifa.ai.application.ClinicalRagRetrievalService
 import com.shifa.ai.application.PatientCopilotFlowController
 import com.shifa.ai.application.PatientCopilotToolService
@@ -36,6 +37,7 @@ class OpenAiResponsesService(
     private val copilotToolService: PatientCopilotToolService,
     private val flowController: PatientCopilotFlowController,
     private val clinicalRagRetrievalService: ClinicalRagRetrievalService,
+    private val routing: AiRoutingProperties? = null,
 ) {
     data class ToolCallMessage(
         val id: String,
@@ -50,6 +52,12 @@ class OpenAiResponsesService(
         val result: Map<String, Any?>,
         val durationMs: Long,
         val failed: Boolean
+    )
+
+    /** A generated text and the model that wrote it; null when the service did not name one. */
+    data class GeneratedText(
+        val text: String,
+        val model: String?,
     )
 
     data class AgentLoopOutcome(
@@ -78,6 +86,47 @@ class OpenAiResponsesService(
         .readTimeout(Duration.ofSeconds(90))
         .build()
 
+
+    /**
+     * One non-streaming chat completion, Gemini first (the founder's call, 2026-12-05): the same request goes to
+     * Gemini's OpenAI-compatible endpoint when a Gemini key is configured, and to OpenAI as written when Gemini is not
+     * configured or does not answer with 2xx. Either way the caller reads `choices[0].message.content`.
+     * [json]: the answer must be one JSON object. Used by the briefing, the diagnosis terms and the patient's visit
+     * summary and its questions; the streamed chats and the patient co-pilot still go to OpenAI only.
+     */
+    private fun geminiFirst(openAiRequest: Request, payload: String, json: Boolean = false): Response {
+        val gemini = routing?.providers?.get("gemini")
+            ?.takeIf { it.enabled && it.apiKey.isNotBlank() && it.chatModel.isNotBlank() && it.baseUrl.isNotBlank() }
+        if (gemini != null) {
+            try {
+                val body: MutableMap<String, Any?> = mapper.readValue(payload)
+                body["model"] = gemini.chatModel
+                // Gemini's thinking counts against max_tokens (as in OpenAiCompatibleLlmClient): keep it low, add room.
+                body["reasoning_effort"] = "low"
+                (body["max_tokens"] as? Number)?.let { body["max_tokens"] = it.toInt() + 512 }
+                if (json) body["response_format"] = mapOf("type" to "json_object")
+                val request = Request.Builder()
+                    .url(gemini.baseUrl.trimEnd('/') + "/chat/completions")
+                    .addHeader("Authorization", "Bearer ${gemini.apiKey}")
+                    .addHeader("Content-Type", "application/json")
+                    .post(mapper.writeValueAsString(body).toRequestBody("application/json".toMediaType()))
+                    .build()
+                // Gemini gets its own time limit, so a stalled call still leaves OpenAI time to answer.
+                val client = completionClient.newBuilder().callTimeout(Duration.ofMillis(gemini.timeoutMs)).build()
+                val response = client.newCall(request).execute()
+                if (response.isSuccessful) return response
+                log.warn("gemini_chat_fallback_openai status={}", response.code)
+                response.close()
+            } catch (e: java.io.IOException) {
+                log.warn("gemini_chat_fallback_openai reason={}", e.javaClass.simpleName)
+            }
+        }
+        return completionClient.newCall(openAiRequest).execute()
+    }
+
+    /** A model's JSON answer without the markdown fence some models put around it. */
+    private fun unfenced(content: String): String =
+        content.trim().removePrefix("```json").removePrefix("```").removeSuffix("```").trim()
 
     // Verify OpenAI key injection once at startup (no key material logged)
     @PostConstruct
@@ -1128,7 +1177,7 @@ FORMATTING:
             .addHeader("Content-Type", "application/json")
             .post(payload.toRequestBody("application/json".toMediaType()))
             .build()
-        completionClient.newCall(request).execute().use { response ->
+        geminiFirst(request, payload).use { response ->
             if (!response.isSuccessful) {
                 log.warn("OpenAI briefing completion failed: {}", response.code)
                 throw AiStreamException(
@@ -1197,7 +1246,7 @@ QUALITY RULES:
             .post(payload.toRequestBody("application/json".toMediaType()))
             .build()
 
-        completionClient.newCall(request).execute().use { response ->
+        geminiFirst(request, payload).use { response ->
             if (!response.isSuccessful) {
                 log.warn("OpenAI diagnosis-term extraction failed: {}", response.code)
                 throw AiStreamException(
@@ -1229,7 +1278,13 @@ QUALITY RULES:
     fun generatePatientVisitSummary(
         sourceContext: String,
         outputLanguage: String
-    ): String {
+    ): String = generatePatientVisitSummaryWithModel(sourceContext, outputLanguage).text
+
+    /** The summary JSON with the model that wrote it, as the answering service names it (Gemini, or OpenAI after a fallback). */
+    fun generatePatientVisitSummaryWithModel(
+        sourceContext: String,
+        outputLanguage: String
+    ): GeneratedText {
         if (!rateLimiter.tryAcquire()) {
             throw AiStreamException(
                 code = "RATE_LIMIT",
@@ -1279,18 +1334,19 @@ SAFETY RULES:
             .post(payload.toRequestBody("application/json".toMediaType()))
             .build()
 
-        completionClient.newCall(request).execute().use { response ->
-            if (!response.isSuccessful) {
-                log.warn("OpenAI visit-summary generation failed: {}", response.code)
+        geminiFirst(request, payload, json = true).use { response ->
+            // A failed call and an empty answer are the same to the caller: no summary this time.
+            val body = response.takeIf { it.isSuccessful }?.body?.string()
+            if (body == null) {
+                log.warn("Visit-summary generation failed: {}", response.code)
                 throw AiStreamException(
                     code = "AI_UNAVAILABLE",
                     message = "AI is temporarily unavailable. Please try again later."
                 )
             }
-            val body = response.body?.string() ?: throw AiStreamException("AI_UNAVAILABLE", "Empty response")
             val json = mapper.readTree(body)
             val content = json.path("choices").path(0).path("message").path("content").asText("").trim()
-            return content
+            return GeneratedText(unfenced(content), json.path("model").asText("").trim().ifBlank { null })
         }
     }
 
@@ -1341,7 +1397,7 @@ RULES:
             .post(payload.toRequestBody("application/json".toMediaType()))
             .build()
 
-        completionClient.newCall(request).execute().use { response ->
+        geminiFirst(request, payload, json = true).use { response ->
             if (!response.isSuccessful) {
                 throw AiStreamException(
                     code = "AI_UNAVAILABLE",
@@ -1350,7 +1406,7 @@ RULES:
             }
             val body = response.body?.string() ?: return PatientVisitAskResult("", emptyList())
             val json = mapper.readTree(body)
-            val content = json.path("choices").path(0).path("message").path("content").asText("").trim()
+            val content = unfenced(json.path("choices").path(0).path("message").path("content").asText(""))
             if (content.isBlank()) return PatientVisitAskResult("", emptyList())
             return try {
                 val parsed = mapper.readTree(content)

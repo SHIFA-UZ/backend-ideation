@@ -3,7 +3,9 @@ package com.shifa.appointments.application
 import com.shifa.appointments.domain.ConsultationNote
 
 /**
- * Builds appointment-documentation text: AI scribe first, then the doctor's own notes.
+ * Builds appointment-documentation text from the doctor's own notes. The AI scribe's note is a draft for the doctor
+ * (the app offers its sections for the SOAP fields); it reaches the patient's document only as part of what the
+ * doctor saved, never on its own and never with the transcript (the founder's call, 2026-12-05).
  */
 object AppointmentDocumentationComposer {
     const val SOURCE_AI = "AI_DRAFT"
@@ -45,23 +47,12 @@ object AppointmentDocumentationComposer {
         ).joinToString("\n\n").trim()
     }
 
+    /** The notes a patient-facing text may be built from: everything except the AI scribe's own note. */
+    fun doctorNotes(notes: List<ConsultationNote>): List<ConsultationNote> = notes.filter { it.source != SOURCE_AI }
+
     fun compose(notes: List<ConsultationNote>, language: String?): String {
-        val headings = headingsFor(language)
-        val scribeNotes = notes.filter { it.source == SOURCE_AI }
-        val doctorNotes = notes.filter { it.source != SOURCE_AI }
-        val parts = mutableListOf<String>()
-        if (scribeNotes.isNotEmpty()) {
-            val scribeBody = scribeNotes.joinToString("\n\n") { displayText(it) }.trim()
-            if (scribeBody.isNotEmpty()) {
-                parts += "${headings.scribeTitle}\n\n$scribeBody"
-            }
-        }
-        if (doctorNotes.isNotEmpty()) {
-            val doctorBody = doctorNotes.joinToString("\n\n") { displayText(it) }.trim()
-            if (doctorBody.isNotEmpty()) {
-                parts += "${headings.doctorNotesTitle}\n\n$doctorBody"
-            }
-        }
-        return parts.joinToString("\n\n").trim()
+        val doctorBody = doctorNotes(notes).joinToString("\n\n") { displayText(it) }.trim()
+        if (doctorBody.isEmpty()) return ""
+        return "${headingsFor(language).doctorNotesTitle}\n\n$doctorBody"
     }
 }

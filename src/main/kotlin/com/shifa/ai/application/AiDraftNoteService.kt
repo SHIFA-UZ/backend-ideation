@@ -27,6 +27,9 @@ class AiDraftNoteService(
     companion object {
         const val INTELLIGENCE_DICTATION_LABEL = "Intelligence dictation"
         const val MAX_DICTATION_CHARS = 20000
+
+        /** The length of the `model_version` column. */
+        private const val MODEL_VERSION_MAX = 64
     }
     private val mapper = jacksonObjectMapper()
 
@@ -36,7 +39,9 @@ class AiDraftNoteService(
         patientId: Long?,
         consultationId: Long?,
         aiResponseText: String,
-        aiLabel: String? = null
+        aiLabel: String? = null,
+        // The model that wrote the text when the caller knows it (the scribe); else the configured OpenAI model.
+        modelVersion: String? = null,
     ): AiDraftNote {
         val label = aiLabel ?: AiResponseLabelGenerator.generateLabel(aiResponseText)
         val draft = AiDraftNote(
@@ -46,7 +51,7 @@ class AiDraftNoteService(
             aiResponseText = aiResponseText,
             aiLabel = label,
             status = AiDraftNote.Status.GENERATED,
-            modelVersion = openAiProps.model,
+            modelVersion = (modelVersion ?: openAiProps.model).take(MODEL_VERSION_MAX),
             promptVersion = openAiProps.promptVersion
         )
         val saved = draftRepo.save(draft)
@@ -76,7 +81,10 @@ class AiDraftNoteService(
             subjective = parsed.subjective,
             assessment = parsed.assessment,
             plan = parsed.plan,
-            body = fullBodyOverride?.takeIf { it.isNotBlank() } ?: parsed.body,
+            // A note has no objective field: when the text has that section, the full text is kept so it is not lost.
+            body = fullBodyOverride?.takeIf { it.isNotBlank() }
+                ?: parsed.body
+                ?: draft.aiResponseText.takeIf { parsed.objective != null },
             source = "AI_DRAFT"
         )
         val savedNote = consultationNoteRepo.save(note)

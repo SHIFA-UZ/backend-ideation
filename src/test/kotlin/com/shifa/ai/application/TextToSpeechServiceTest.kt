@@ -32,9 +32,11 @@ class TextToSpeechServiceTest {
     }
 
     @Test
-    fun `english does not call gemini`() {
+    fun `english and russian use gemini too, each with its own speaking style`() {
         val gemini = mock(GeminiSpeechClient::class.java)
         `when`(gemini.isAvailable()).thenReturn(true)
+        `when`(gemini.speak(org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.anyString()))
+            .thenReturn(GeminiSpeechClient.SpeechAudio(byteArrayOf(1, 2), "audio/wav"))
         val svc = TextToSpeechService(
             OpenAiProperties().apply {
                 apiKey = ""
@@ -43,6 +45,26 @@ class TextToSpeechServiceTest {
             },
             gemini,
         )
+        assertEquals("audio/wav", svc.speak("Hello doctor", OutputLanguage.EN).contentType)
+        assertEquals("audio/wav", svc.speak("Здравствуйте, доктор", OutputLanguage.RU).contentType)
+        verify(gemini).speak("Hello doctor", svc.geminiStyle(OutputLanguage.EN))
+        verify(gemini).speak("Здравствуйте, доктор", svc.geminiStyle(OutputLanguage.RU))
+        org.junit.jupiter.api.Assertions.assertTrue(svc.geminiStyle(OutputLanguage.RU).contains("Russian"))
+    }
+
+    @Test
+    fun `without gemini every language goes to openai`() {
+        val gemini = mock(GeminiSpeechClient::class.java)
+        `when`(gemini.isAvailable()).thenReturn(false)
+        val svc = TextToSpeechService(
+            OpenAiProperties().apply {
+                apiKey = ""
+                projectId = ""
+                model = "gpt-4o-mini"
+            },
+            gemini,
+        )
+        // No OpenAI key in this test: reaching OpenAI shows as its "not configured" error.
         val ex = runCatching { svc.speak("Hello doctor", OutputLanguage.EN) }
         verify(gemini, never()).speak(org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.anyString())
         org.junit.jupiter.api.Assertions.assertTrue(ex.exceptionOrNull() is IllegalStateException)

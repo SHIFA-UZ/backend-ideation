@@ -5,8 +5,11 @@ import com.shifa.ai.domain.IntelligenceMemoryType
 
 import tools.jackson.module.kotlin.jacksonObjectMapper
 import com.shifa.ai.infrastructure.LlmClient
+import com.shifa.ai.infrastructure.LlmProviderConfig
+import com.shifa.ai.domain.LlmException
 import com.shifa.ai.domain.LlmPurpose
 import com.shifa.ai.domain.LlmRequest
+import com.shifa.ai.domain.LlmResponse
 import com.shifa.ai.infrastructure.LlmUsageRecorder
 import com.shifa.doctors.domain.DoctorProfile
 import org.slf4j.LoggerFactory
@@ -69,7 +72,11 @@ class IntelligenceMemoryExtractor(
         requestId: String,
     ): List<Long> {
         if (!props.memory.enabled) return emptyList()
-        val provider = registry.get(props.memory.extractionProvider) ?: run {
+        val providers = listOf(props.memory.extractionProvider, props.memory.extractionFallbackProvider)
+            .filter { it.isNotBlank() }
+            .distinct()
+            .mapNotNull { registry.get(it) }
+        if (providers.isEmpty()) {
             log.info("intelligence_memory_extract_skipped reason=no_provider id={}", props.memory.extractionProvider)
             return emptyList()
         }
@@ -85,10 +92,10 @@ class IntelligenceMemoryExtractor(
             maxTokens = 300,
             jsonObject = true,
         )
-        val response = client.complete(request, provider)
+        val response = completeOnFirst(request, providers)
         usage.record(
             LlmUsageRecorder.Record(
-                requestId = requestId, doctorId = doctor.id, providerId = provider.id, model = response.model,
+                requestId = requestId, doctorId = doctor.id, providerId = response.providerId, model = response.model,
                 language = null, category = null, purpose = LlmPurpose.MEMORY_EXTRACT,
                 inputTokens = response.inputTokens, outputTokens = response.outputTokens,
                 durationMs = response.durationMs, outcome = "SUCCESS", fallbackIndex = 0, toolNames = emptyList(),
@@ -96,6 +103,21 @@ class IntelligenceMemoryExtractor(
         )
         val candidates = parseCandidates(response.content)
         return memoryService.persistCandidates(doctor, candidates, requestId, patientNamesInTurn)
+    }
+
+    /** The first provider's answer; the next one is asked only when a call fails. */
+    private fun completeOnFirst(request: LlmRequest, providers: List<LlmProviderConfig>): LlmResponse {
+        var failure: LlmException? = null
+        for (provider in providers) {
+            try {
+                return client.complete(request, provider)
+            } catch (e: LlmException) {
+                log.warn("intelligence_memory_extract_failed provider={} kind={}", provider.id, e.kind)
+                failure = e
+            }
+        }
+        // The list is never empty, so a failure was caught whenever no provider answered.
+        throw checkNotNull(failure) { "No provider for memory extraction" }
     }
 
     fun parseCandidates(json: String): List<IntelligenceMemoryCandidate> {

@@ -32,6 +32,14 @@ class PatientVisitFact(
     @Column(name = "schedule_hint")
     var scheduleHint: String? = null,
 
+    /** Doses a day, when the doctor said a number (medication facts). */
+    @Column(name = "times_per_day")
+    var timesPerDay: Int? = null,
+
+    /** Days of treatment, when the doctor said a number (medication facts). */
+    @Column(name = "duration_days")
+    var durationDays: Int? = null,
+
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 32)
     var status: Status = Status.DRAFT,

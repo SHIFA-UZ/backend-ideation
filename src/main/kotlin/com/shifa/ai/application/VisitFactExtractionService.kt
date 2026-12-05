@@ -22,7 +22,14 @@ import java.time.Duration
 @Service
 class VisitFactExtractionService(
     private val openAiProps: OpenAiProperties,
+    private val scribeLlm: ScribeLlm? = null,
 ) {
+    private companion object {
+        const val FACTS_MAX_TOKENS = 1200
+        const val MAX_TIMES_PER_DAY = 12
+        const val MAX_DURATION_DAYS = 365
+    }
+
     private val log = LoggerFactory.getLogger(javaClass)
     private val mapper = jacksonObjectMapper()
     private val client = OkHttpClient.Builder()
@@ -38,6 +45,9 @@ class VisitFactExtractionService(
         val scheduleHint: String?,
         val reflectionKept: Boolean,
         val dropReason: String?,
+        /** Doses a day and days of treatment as numbers, only when the doctor said them. */
+        val timesPerDay: Int? = null,
+        val durationDays: Int? = null,
     )
 
     data class ExtractionResult(
@@ -79,7 +89,9 @@ Return ONLY valid JSON:
       "factType": "MEDICATION" | "DIAGNOSIS" | "THERAPY" | "SYMPTOM",
       "text": "short clinical phrase",
       "quote": "exact or near-exact words from the transcript",
-      "scheduleHint": "optional dose schedule if spoken, else null"
+      "scheduleHint": "optional dose schedule if spoken, else null",
+      "timesPerDay": "MEDICATION only: doses a day as a number if the doctor said it, else null",
+      "durationDays": "MEDICATION only: days of treatment as a number if the doctor said it, else null"
     }
   ]
 }
@@ -93,7 +105,7 @@ Rules:
 - Prefer fewer accurate items over many weak ones.
 """.trimIndent()
 
-        val raw = completeJson(system, "Transcript:\n\n$transcript")
+        val raw = completeJson(system, "Transcript:\n\n$transcript", language)
         return parseItems(raw)
     }
 
@@ -143,7 +155,8 @@ Language for reason: ${language.name}.
         }
         val raw = completeJson(
             system,
-            "Transcript:\n$transcript\n\nCandidates:\n${mapper.writeValueAsString(payloadItems)}"
+            "Transcript:\n$transcript\n\nCandidates:\n${mapper.writeValueAsString(payloadItems)}",
+            language,
         )
         val decisions = mutableMapOf<Int, Pair<Boolean, String?>>()
         try {
@@ -204,17 +217,25 @@ Language for reason: ${language.name}.
             scheduleHint = schedule,
             reflectionKept = true,
             dropReason = null,
+            timesPerDay = spokenNumber(n, "timesPerDay", MAX_TIMES_PER_DAY),
+            durationDays = spokenNumber(n, "durationDays", MAX_DURATION_DAYS),
         )
     }
 
-    private fun completeJson(system: String, user: String): String {
+    /** A whole number between 1 and [max] under [key], whether the model wrote it as a number or as text. */
+    private fun spokenNumber(n: JsonNode, key: String, max: Int): Int? =
+        n.path(key).asText("").trim().toIntOrNull()?.takeIf { it in 1..max }
+
+    /** The routed providers first (Gemini, then OpenAI); the direct OpenAI request is what is left when neither answered. */
+    private fun completeJson(system: String, user: String, language: OutputLanguage): String {
+        scribeLlm?.completeJson(system, user, language, FACTS_MAX_TOKENS)?.let { return it }
         if (openAiProps.apiKey.isBlank()) return """{"items":[]}"""
         val payload = mapper.writeValueAsString(
             mapOf(
                 "model" to openAiProps.model,
                 "stream" to false,
                 "temperature" to 0.0,
-                "max_tokens" to 1200,
+                "max_tokens" to FACTS_MAX_TOKENS,
                 "response_format" to mapOf("type" to "json_object"),
                 "messages" to listOf(
                     mapOf("role" to "system", "content" to system),

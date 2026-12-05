@@ -2,6 +2,7 @@ package com.shifa.ai.application
 
 import com.shifa.ai.domain.OutputLanguage
 import com.shifa.ai.domain.TranscriptPromptLeakStripper
+import com.shifa.ai.domain.VisitTranscript
 import com.shifa.appointments.application.AppointmentDocumentationService
 import com.shifa.appointments.application.VisitFactService
 import com.shifa.notifications.domain.Notification
@@ -29,6 +30,7 @@ class ScribePipelineService(
     private val appointmentDocumentationService: AppointmentDocumentationService,
     private val visitSummaryService: PatientVisitAiSummaryService,
     private val visitFactService: VisitFactService,
+    private val visitTranscriptService: VisitTranscriptService,
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
 
@@ -43,6 +45,20 @@ class ScribePipelineService(
 
         fun parseAppointmentIdFromRoomName(roomName: String): Long? {
             return roomName.removePrefix("appointment-").toLongOrNull()
+        }
+
+        /**
+         * The language a visit recording is transcribed in: the patient's language from the record, Uzbek when
+         * it is not set or not one of ours. The app's interface language is not used: a doctor who reads the
+         * app in English still speaks Uzbek or Russian with the patient.
+         */
+        fun scribeLanguageHint(patientLanguage: String?): String {
+            val code = patientLanguage?.trim()?.lowercase().orEmpty()
+            return when {
+                code.startsWith("ru") -> "ru"
+                code.startsWith("en") -> "en"
+                else -> "uz"
+            }
         }
 
         /**
@@ -116,7 +132,7 @@ class ScribePipelineService(
             tempPath = scribeRecordingService.downloadDailyRecording(recordingId)
             val audioPath = scribeRecordingService.ensureAudioFormat(tempPath)
 
-            runPipeline(doctorId, patientId, appointmentId, audioPath)
+            runPipeline(doctorId, patientId, appointmentId, audioPath, scribeLanguageHint(appointment.patient.language))
             log.info("Scribe pipeline completed: appointmentId={}", appointmentId)
         } catch (e: Exception) {
             log.error("Scribe pipeline failed: roomName={}, recordingId={}", roomName, recordingId, e)
@@ -141,7 +157,7 @@ class ScribePipelineService(
             if (!claimed) {
                 return
             }
-            runPipeline(doctorId, patientId, appointmentId, localFilePath, languageHint)
+            runPipeline(doctorId, patientId, appointmentId, localFilePath, languageHint, VisitTranscript.Source.IN_PERSON)
             log.info("Scribe pipeline completed: appointmentId={}", appointmentId)
         } catch (e: Exception) {
             log.error("Scribe pipeline failed: appointmentId={}", appointmentId, e)
@@ -188,7 +204,8 @@ class ScribePipelineService(
         patientId: Long?,
         appointmentId: Long,
         audioPath: Path,
-        languageHint: String? = null
+        languageHint: String? = null,
+        source: VisitTranscript.Source = VisitTranscript.Source.VIDEO,
     ) {
         if (patientId == null) {
             log.warn("Scribe pipeline: patientId is null for appointmentId={}, skipping", appointmentId)
@@ -204,6 +221,21 @@ class ScribePipelineService(
         if (spokenTranscript.isBlank() || spokenTranscript == "(No speech detected)") {
             log.warn("Empty transcript, skipping draft creation")
             return
+        }
+
+        // The spoken record is kept on its own; failing to store it must never cost the doctor the notes.
+        try {
+            visitTranscriptService.store(
+                appointmentId = appointmentId,
+                doctorId = doctorId,
+                patientId = patientId,
+                source = source,
+                languageHint = hintEffective,
+                result = transcript,
+                transcript = spokenTranscript,
+            )
+        } catch (e: Exception) {
+            log.warn("Visit transcript not stored for appointment {}: {}", appointmentId, e.message)
         }
 
         if (aiDraftNoteService.hasActiveScribeDraft(appointmentId, SCRIBE_LABEL)) {
@@ -234,7 +266,8 @@ class ScribePipelineService(
             patientId = patientId,
             consultationId = appointmentId,
             aiResponseText = formattedText,
-            aiLabel = SCRIBE_LABEL
+            aiLabel = SCRIBE_LABEL,
+            modelVersion = summary.model,
         )
 
         // Optional ICD-10 suggestions. Must never block the pipeline.
@@ -265,8 +298,9 @@ class ScribePipelineService(
     }
 
     /**
-     * Auto-confirm scribe drafts and write them into appointment documentation.
-     * Safe to call after the doctor has already ended the visit.
+     * Turns the scribe's draft into the visit's AI note, which the doctor's app shows and offers for the SOAP fields.
+     * The AI note itself is not part of the patient's document or summary: those are built from the doctor's notes
+     * only, and the summary only once the visit has ended. Safe to call after the doctor has already ended the visit.
      */
     fun finalizeScribeForAppointment(appointmentId: Long, doctorId: Long) {
         val confirmed = try {
