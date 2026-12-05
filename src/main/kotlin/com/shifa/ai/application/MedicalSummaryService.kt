@@ -231,6 +231,10 @@ If the transcript is empty or only noise, return empty strings for all fields.
             if (isEmpty()) append("(No content)")
             val transcriptText = transcript?.trim().orEmpty()
             if (transcriptText.isNotEmpty()) {
+                // One blank line before the transcript, with or without a free-text body before it.
+                val head = toString().trimEnd()
+                clear()
+                append(head)
                 if (isNotEmpty()) append("\n\n")
                 append("TRANSCRIPT:\n")
                 append(transcriptText)
