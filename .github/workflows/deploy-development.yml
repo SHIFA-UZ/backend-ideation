@@ -1,0 +1,42 @@
+name: Deploy Backend (development)
+run-name: Backend → development
+
+# Railway deploys main to development by itself (its GitHub webhook); nothing in GitHub showed whether that worked.
+# This run waits until development runs the merged commit, so a failed deploy (a migration that hangs, a failed health
+# check) shows as a failed run, and the "development" environment on the repository page shows what is live there.
+# Production: release-production.yml.
+on:
+  push:
+    branches: [main]
+
+permissions: {}
+
+# A newer merge replaces this commit on development: its run takes over and cancels this one.
+concurrency:
+  group: deploy-development
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    name: Development runs this commit
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment:
+      name: development
+      url: https://api-dev.shifa.uz
+    steps:
+      - name: Wait for development
+        env:
+          URL: https://api-dev.shifa.uz
+        run: |
+          for _ in $(seq 30); do
+            live="$(curl -fsS -m 20 "$URL/actuator/info" | jq -r .commit || true)"
+            echo "development runs $live"
+            if [ "$live" = "$GITHUB_SHA" ] && curl -fsS -m 20 "$URL/actuator/health/readiness"; then
+              echo "Development runs $GITHUB_SHA." >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            sleep 30
+          done
+          echo "::error::development did not run $GITHUB_SHA within 15 minutes: check the Railway deploy"
+          exit 1
