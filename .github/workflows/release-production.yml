@@ -1,4 +1,5 @@
-name: Release to production
+name: Deploy Backend (production)
+run-name: Backend → production (${{ inputs.ref }})
 on:
   workflow_dispatch:
     inputs:
@@ -9,13 +10,22 @@ on:
 permissions:
   contents: write
 
+# One release at a time, never cancelled half-way.
+concurrency:
+  group: release-production
+  cancel-in-progress: false
+
 jobs:
   release:
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     # The "production" GitHub environment carries the required-reviewer rule: the run waits for your approval.
-    environment: production
+    environment:
+      name: production
+      url: https://api.shifa.uz
     env:
       DEV: https://api-dev.shifa.uz
+      PROD: https://api.shifa.uz
     steps:
       - uses: actions/checkout@v7
         with:
@@ -28,10 +38,10 @@ jobs:
       # Started right after a merge, development is often still deploying it: wait up to 15 minutes.
       - name: Development must be healthy and running this SHA
         run: |
-          for i in $(seq 30); do
-            live="$(curl -fsS "$DEV/actuator/info" | jq -r .commit || true)"
+          for _ in $(seq 30); do
+            live="$(curl -fsS -m 20 "$DEV/actuator/info" | jq -r .commit || true)"
             echo "development runs $live"
-            if [ "$live" = "$SHA" ] && curl -fsS "$DEV/actuator/health/readiness"; then exit 0; fi
+            if [ "$live" = "$SHA" ] && curl -fsS -m 20 "$DEV/actuator/health/readiness"; then exit 0; fi
             sleep 30
           done
           echo "::error::development did not run $SHA within 15 minutes"
@@ -40,5 +50,18 @@ jobs:
       # webhook. Requires /actuator/info to expose "commit" (feat/actuator-info-commit) to be live on development.
       - name: Fast-forward production branch
         run: git push origin "$SHA:refs/heads/production"
-      - name: Summary
-        run: echo "Released $SHA to production (Railway deploys the production branch)." >> "$GITHUB_STEP_SUMMARY"
+      # Moving the branch only starts the deploy. The run is green once production answers with this commit; if
+      # Railway's deploy fails, production keeps running the previous one and this step fails after 15 minutes.
+      - name: Production must be healthy and running this SHA
+        run: |
+          for _ in $(seq 30); do
+            live="$(curl -fsS -m 20 "$PROD/actuator/info" | jq -r .commit || true)"
+            echo "production runs $live"
+            if [ "$live" = "$SHA" ] && curl -fsS -m 20 "$PROD/actuator/health/readiness"; then
+              echo "Production runs $SHA." >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            sleep 30
+          done
+          echo "::error::the production branch is at $SHA, but production did not run it within 15 minutes: check the Railway deploy"
+          exit 1

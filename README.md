@@ -131,7 +131,7 @@ flowchart LR
 Two Railway environments run the same code: **development** (`https://api-dev.shifa.uz`, deploys every merge to `main`,
 profile `prod,dev`, seeded test data) and **production** (`https://api.shifa.uz` and the original
 `shifa-doc-backend-mvp-production.up.railway.app` host, deploys the `production` branch, moved only by the
-"Release to production" workflow). Each environment has its own PostgreSQL and bucket.
+"Deploy Backend (production)" workflow (`release-production.yml`)). Each environment has its own PostgreSQL and bucket.
 
 ## Backend architecture
 
@@ -347,8 +347,9 @@ removed once the settings were applied):
 | Health check timeout | 180 s (cold start + Flyway) |
 | Restart policy | on failure, max 10 retries |
 
-`main` deploys to development on every merge; production moves only through the "Release to production" workflow,
-which fast-forwards the `production` branch to the commit you choose. `/actuator/info` shows the commit each environment
+`main` deploys to development on every merge, and the "Deploy Backend (development)" workflow waits until development
+runs that commit. Production moves only through the "Deploy Backend (production)" workflow (`release-production.yml`), which
+fast-forwards the `production` branch to the commit you choose and is green only once production runs it. `/actuator/info` shows the commit each environment
 runs. The release checklist is in `docs/ARCHITECTURE_ROADMAP.md`, "Status 2026-10-29".
 
 ### Docker
