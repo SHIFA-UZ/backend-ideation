@@ -3,12 +3,12 @@ package com.shifa.appointments.application
 import com.shifa.ai.application.VisitFactExtractionService
 import com.shifa.appointments.domain.ClinicVisitPattern
 import com.shifa.appointments.domain.PatientVisitFact
+import com.shifa.appointments.domain.VisitFactRules
 import com.shifa.appointments.infrastructure.ClinicVisitPatternRepository
 import com.shifa.appointments.infrastructure.PatientVisitFactRepository
 import com.shifa.doctors.domain.DoctorProfile
 import com.shifa.tasks.domain.RemoteCareTask
 import java.time.Instant
-import java.time.LocalDate
 import java.time.LocalTime
 import java.util.Locale
 import org.slf4j.LoggerFactory
@@ -190,6 +190,7 @@ class VisitFactService(
                     createdTasks += taskId
                 }
             }
+            if (fact.factType == PatientVisitFact.FactType.ALLERGY) addAllergyToRecord(fact)
             fact.status = PatientVisitFact.Status.COMMITTED
             fact.committedAt = now
             committed += factRepository.save(fact)
@@ -206,8 +207,10 @@ class VisitFactService(
             }
         }
 
+        // The facts go into the free note only when the visit has no SOAP text from the recording or the doctor:
+        // with it, the same content would stand twice in the notes and in the visit summary.
         val noteText = committed.joinToString("\n") { it.text.trim() }.trim()
-        if (noteText.isNotEmpty()) {
+        if (noteText.isNotEmpty() && !visitLifecycle.visitHasSoapNotes(doctor.id, appointmentId)) {
             runCatching {
                 visitLifecycle.appendConsultationNote(doctor, appointmentId, noteText)
             }.onFailure {
@@ -220,6 +223,14 @@ class VisitFactService(
             createdTaskIds = createdTasks,
             patterns = clinicPatterns(doctor.id),
         )
+    }
+
+    /** A documented allergy belongs to the patient, not to one visit: it is added to the record's allergies. */
+    private fun addAllergyToRecord(fact: PatientVisitFact) {
+        val patient = patientProfileRepository.findById(fact.patientId).orElse(null) ?: return
+        val merged = VisitFactRules.mergedAllergies(patient.allergies, fact.text) ?: return
+        patient.allergies = merged
+        patientProfileRepository.save(patient)
     }
 
     private fun createMedicationDraftTask(doctor: DoctorProfile, fact: PatientVisitFact): Long? {
@@ -241,7 +252,7 @@ class VisitFactService(
             timesPerDay = timesPerDay,
             startTime = DRAFT_FIRST_DOSE.takeIf { timesPerDay > 1 },
             intervalHours = draftIntervalHours(timesPerDay),
-            startDate = LocalDate.now(),
+            startDate = VisitFactRules.draftStartDate(Instant.now(), patient.timeZone, doctor.timeZone),
             durationDays = fact.durationDays ?: DRAFT_DEFAULT_DAYS,
             inputType = RemoteCareTask.InputType.BOOLEAN,
             inputLabel = "Taken",
@@ -265,6 +276,10 @@ class VisitFactService(
                 "Therapy plan \"${fact.text}\" added to patient timeline"
             PatientVisitFact.FactType.SYMPTOM ->
                 "Symptom \"${fact.text}\" recorded on patient timeline"
+            PatientVisitFact.FactType.ALLERGY ->
+                "Allergy \"${fact.text}\" added to the patient's record and timeline"
+            PatientVisitFact.FactType.CURRENT_MEDICATION ->
+                "Regular medication \"${fact.text}\" added to patient timeline"
         }
         val existing = patternRepository.findByDoctorIdAndPatternKey(doctorId, key).orElse(null)
         if (existing != null) {

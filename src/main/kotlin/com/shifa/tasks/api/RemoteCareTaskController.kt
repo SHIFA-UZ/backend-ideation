@@ -6,6 +6,7 @@ import com.shifa.patients.domain.PatientProfile
 import com.shifa.payments.application.SubscriptionTierService
 import com.shifa.shared.security.DoctorPrincipal
 import com.shifa.shared.security.PatientPrincipal
+import com.shifa.tasks.api.dto.ActivateTaskRequest
 import com.shifa.tasks.api.dto.CheckInDto
 import com.shifa.tasks.api.dto.CreateTaskRequest
 import com.shifa.tasks.api.dto.SubmitCheckInRequest
@@ -40,6 +41,14 @@ class RemoteCareTaskController(
 ) {
     private companion object {
         val CHECK_IN_UNDO_WINDOW: Duration = Duration.ofHours(24)
+
+        const val TASK_NAME_MAX = 120
+        const val MAX_TIMES_PER_DAY = 15
+        const val MAX_DURATION_DAYS = 365
+
+        /** Several doses a day start at 08:00 and are spread over the next 12 hours (as a task drafted from a visit). */
+        val SPREAD_FIRST_DOSE: LocalTime = LocalTime.of(8, 0)
+        const val SPREAD_WINDOW_HOURS = 12
     }
 
 
@@ -264,6 +273,68 @@ class RemoteCareTaskController(
 
         return toTaskDto(saved)
     }
+
+    /**
+     * Makes a drafted task active, with the doctor's corrections: a task drafted from a visit recording is only a
+     * proposal until the doctor has checked it. Its check-ins are scheduled and the patient is told only now.
+     */
+    @PatchMapping("/{id}/activate")
+    @Transactional
+    fun activateTask(
+        @AuthenticationPrincipal principal: DoctorPrincipal,
+        @PathVariable id: Long,
+        @RequestBody req: ActivateTaskRequest,
+    ): TaskDto {
+        requireDoctorTaskAccess(principal)
+        val task = taskRepo.findById(id)
+            .orElseThrow { ResponseStatusException(HttpStatus.NOT_FOUND, "Task not found") }
+        if (task.doctor.id != principal.profile.id) {
+            throw ResponseStatusException(HttpStatus.FORBIDDEN, "Access denied")
+        }
+        if (task.status != RemoteCareTask.Status.DRAFT) {
+            throw ResponseStatusException(HttpStatus.CONFLICT, "Only a draft task can be activated")
+        }
+
+        req.taskName?.trim()?.takeIf { it.isNotEmpty() }?.let { task.taskName = it.take(TASK_NAME_MAX) }
+        req.description?.let { task.description = it.trim().ifEmpty { null } }
+        req.timesPerDay?.coerceIn(1, MAX_TIMES_PER_DAY)?.takeIf { it != task.timesPerDay }?.let { times ->
+            task.timesPerDay = times
+            task.customTimes = null
+            task.startTime = if (times > 1) task.startTime ?: SPREAD_FIRST_DOSE else task.startTime
+            task.intervalHours = if (times > 1) (SPREAD_WINDOW_HOURS / (times - 1)).coerceIn(1, SPREAD_WINDOW_HOURS) else null
+        }
+        req.durationDays?.let {
+            task.durationDays = it.coerceIn(1, MAX_DURATION_DAYS)
+            task.endDate = null
+        }
+        // A draft can wait for days; the schedule never starts in the past.
+        val today = LocalDate.now(ZoneId.of(patientTimeZone(task)))
+        val start = req.startDate?.let { parseDate(it) } ?: task.startDate
+        task.startDate = if (start.isBefore(today)) today else start
+        task.status = RemoteCareTask.Status.ACTIVE
+        task.updatedAt = Instant.now()
+        val saved = taskRepo.save(task)
+        generateCheckIns(saved)
+
+        val notif = Notification(
+            patient = saved.patient,
+            doctor = null,
+            title = "New task assigned",
+            message = "Your doctor assigned you a task: ${saved.taskName}",
+            type = Notification.Type.TASK_ASSIGNED,
+            appointmentId = null,
+            documentAccessRequestId = null,
+            taskId = saved.id
+        )
+        val savedNotif = notificationService.save(notif)
+        saved.patient.fcmToken?.let { notificationService.sendPatientNotification(it, savedNotif) }
+
+        return toTaskDto(saved)
+    }
+
+    private fun parseDate(raw: String): LocalDate =
+        runCatching { LocalDate.parse(raw.trim()) }
+            .getOrElse { throw ResponseStatusException(HttpStatus.BAD_REQUEST, "startDate must be a date like 2026-12-31") }
 
     // ==================== PATIENT ENDPOINTS ====================
 

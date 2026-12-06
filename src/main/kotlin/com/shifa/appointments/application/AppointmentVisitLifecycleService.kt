@@ -11,6 +11,7 @@ import tools.jackson.core.type.TypeReference
 import tools.jackson.databind.ObjectMapper
 import com.shifa.appointments.domain.Appointment
 import com.shifa.appointments.domain.ConsultationNote
+import com.shifa.appointments.domain.VisitFactRules
 import com.shifa.doctors.domain.DoctorProfile
 import com.shifa.notifications.domain.Notification
 import com.shifa.appointments.infrastructure.AppointmentRepository
@@ -368,6 +369,22 @@ class AppointmentVisitLifecycleService(
             ?.body
             ?.trim()
             .orEmpty()
+
+    /**
+     * True when this visit's SOAP sections already hold what was said: the doctor's own note has them, or the
+     * recording's AI note does (the doctor app fills empty SOAP fields from it).
+     */
+    @Transactional(readOnly = true)
+    fun visitHasSoapNotes(doctorId: Long, appointmentId: Long): Boolean =
+        consultationNotes.findByAppointmentIdOrderByCreatedAtAsc(appointmentId)
+            .filter { it.doctorId == doctorId }
+            .any { note ->
+                if (note.source.equals("AI_DRAFT", ignoreCase = true)) {
+                    VisitFactRules.hasSoapHeadings(note.body)
+                } else {
+                    listOf(note.subjective, note.assessment, note.plan).any { !it.isNullOrBlank() }
+                }
+            }
 
     private fun latestManualNote(doctorId: Long, appointmentId: Long): ConsultationNote? =
         consultationNotes.findByAppointmentIdOrderByCreatedAtAsc(appointmentId)

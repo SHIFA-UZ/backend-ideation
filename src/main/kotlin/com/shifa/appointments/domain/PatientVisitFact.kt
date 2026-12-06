@@ -64,6 +64,12 @@ class PatientVisitFact(
         DIAGNOSIS,
         THERAPY,
         SYMPTOM,
+
+        /** An allergy or intolerance the patient reported. Documenting it also adds it to the patient's record. */
+        ALLERGY,
+
+        /** A medicine the patient already takes regularly; no task is drafted for it. */
+        CURRENT_MEDICATION,
     }
 
     enum class Status {

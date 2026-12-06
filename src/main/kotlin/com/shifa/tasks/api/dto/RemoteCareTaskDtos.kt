@@ -1,5 +1,18 @@
 package com.shifa.tasks.api.dto
 
+/**
+ * What the doctor corrected on a drafted task before making it active. A field left out (null) keeps the draft's
+ * value.
+ */
+data class ActivateTaskRequest(
+    val taskName: String? = null,
+    val description: String? = null,
+    val timesPerDay: Int? = null,
+    val durationDays: Int? = null,
+    /** ISO date; a day before today (the patient's calendar) becomes today. */
+    val startDate: String? = null,
+)
+
 data class CreateTaskRequest(
     val patientId: Long,
     val taskName: String,
