@@ -2118,6 +2118,15 @@ class DoctorMorningToolService(
         if (complaints.isNotEmpty()) {
             parts += "Chart notes include: " + complaints.joinToString("; ") { it.text } + "."
         }
+        // What earlier visits documented about the patient as a person comes first: it matters at every visit.
+        val allergies = timeline.filter { it.factType == PatientVisitFact.FactType.ALLERGY }.take(3)
+        if (allergies.isNotEmpty()) {
+            parts += "Documented allergies: " + allergies.joinToString("; ") { it.text } + "."
+        }
+        val regular = timeline.filter { it.factType == PatientVisitFact.FactType.CURRENT_MEDICATION }.take(3)
+        if (regular.isNotEmpty()) {
+            parts += "Regular medication: " + regular.joinToString("; ") { it.text } + "."
+        }
         val therapy = timeline.filter {
             it.factType == PatientVisitFact.FactType.THERAPY || it.factType == PatientVisitFact.FactType.MEDICATION
         }.take(2)

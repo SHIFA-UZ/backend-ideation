@@ -86,7 +86,7 @@ Return ONLY valid JSON:
 {
   "items": [
     {
-      "factType": "MEDICATION" | "DIAGNOSIS" | "THERAPY" | "SYMPTOM",
+      "factType": "MEDICATION" | "CURRENT_MEDICATION" | "ALLERGY" | "DIAGNOSIS" | "THERAPY" | "SYMPTOM",
       "text": "short clinical phrase",
       "quote": "exact or near-exact words from the transcript",
       "scheduleHint": "optional dose schedule if spoken, else null",
@@ -97,7 +97,10 @@ Return ONLY valid JSON:
 }
 
 Rules:
-- MEDICATION: drugs the doctor told the patient to take.
+- MEDICATION: drugs the doctor told the patient to take from this visit on.
+- CURRENT_MEDICATION: drugs the patient says they already take regularly (name and dose as spoken). Never MEDICATION.
+- ALLERGY: every allergy or intolerance the patient reports (the substance, for example "Penicillin allergy"). Always
+  include it when one is spoken; "no allergies" is not an item.
 - DIAGNOSIS: diagnoses the doctor stated out loud (not guesses).
 - THERAPY: therapy / follow-up / non-drug plan steps the doctor stated.
 - SYMPTOM: symptoms the patient reported that the doctor acknowledged.
