@@ -330,7 +330,8 @@ class AdminListsIntegrationTest {
             assertEquals(listOf(0L, 0L), orphans.map { it.doctorId })
             assertEquals(setOf(a.id, b.id), orphans.map { it.userId }.toSet())
             assertTrue(orphans.none { it.hasProfile })
-            assertTrue(activity.listPaged(null, null, "seed.doctor1", "name", false, 0, 25).content.single().let { it.hasProfile && it.userId != null })
+            // With the "@": the twin demo accounts seed.doctor10 to seed.doctor15 also start with "seed.doctor1".
+            assertTrue(activity.listPaged(null, null, "seed.doctor1@", "name", false, 0, 25).content.single().let { it.hasProfile && it.userId != null })
         }
     }
 
