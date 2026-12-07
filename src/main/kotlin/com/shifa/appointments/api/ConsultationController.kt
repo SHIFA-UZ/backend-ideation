@@ -2,6 +2,9 @@ package com.shifa.appointments.api
 
 import com.shifa.ai.application.ScribePipelineService
 import com.shifa.ai.application.ScribeRecordingService
+import com.shifa.appointments.api.dto.VisitToCheckDto
+import com.shifa.appointments.api.dto.WalkInVisitRequest
+import com.shifa.appointments.api.dto.WalkInVisitResponse
 import com.shifa.auth.domain.SubscriptionFeature
 import com.shifa.payments.application.SubscriptionTierService
 import com.shifa.shared.config.ScribeProperties
@@ -29,6 +32,8 @@ class ConsultationController(
     private val scribeProps: ScribeProperties,
     private val subscriptionTierService: SubscriptionTierService,
     private val uploadGuard: com.shifa.shared.UploadGuard,
+    private val walkInVisits: com.shifa.appointments.application.WalkInVisitService,
+    private val visitsToCheck: com.shifa.appointments.application.VisitsToCheckService,
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
 
@@ -110,5 +115,33 @@ class ConsultationController(
                 "jobId" to jobId
             )
         )
+    }
+
+    /**
+     * POST /api/consultations/walk-in
+     * Sevara's recording without an appointment: the doctor has named the patient, and this returns the visit to
+     * upload the recording to (today's visit with that patient, or a walk-in visit opened now). Doctor only.
+     */
+    @PostMapping("/walk-in")
+    fun walkIn(
+        @AuthenticationPrincipal principal: DoctorPrincipal,
+        @RequestBody body: WalkInVisitRequest,
+    ): WalkInVisitResponse {
+        val doctor = principal.profile ?: throw ResponseStatusException(HttpStatus.UNAUTHORIZED, "Doctor profile not found")
+        subscriptionTierService.requireFeature(doctor.user, SubscriptionFeature.AI_NOTES)
+        val opened = walkInVisits.open(doctor, body.patientId, scribePipelineService::hasStartedOrFinishedScribe)
+        return WalkInVisitResponse(opened.appointment.id, opened.created, opened.appointment.startAt.toString())
+    }
+
+    /**
+     * GET /api/consultations/to-check
+     * The doctor's visits whose facts from a recording still wait for his yes, newest first.
+     */
+    @GetMapping("/to-check")
+    fun toCheck(@AuthenticationPrincipal principal: DoctorPrincipal): List<VisitToCheckDto> {
+        val doctor = principal.profile ?: throw ResponseStatusException(HttpStatus.UNAUTHORIZED, "Doctor profile not found")
+        return visitsToCheck.forDoctor(doctor.id).map {
+            VisitToCheckDto(it.appointmentId, it.patientId, it.patientName, it.startAt.toString(), it.factCount)
+        }
     }
 }
