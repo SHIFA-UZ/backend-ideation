@@ -11476,6 +11476,64 @@
         ],
         "type": "object"
       },
+      "TwinBriefingRequest": {
+        "properties": {
+          "language": {
+            "enum": [
+              "EN",
+              "RU",
+              "UZ"
+            ],
+            "type": "string"
+          },
+          "region": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "tooth": {
+            "format": "int32",
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "language"
+        ],
+        "type": "object"
+      },
+      "TwinBriefingResponse": {
+        "properties": {
+          "briefing": {
+            "type": "string"
+          },
+          "factCount": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "region": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "tooth": {
+            "format": "int32",
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "briefing",
+          "factCount"
+        ],
+        "type": "object"
+      },
       "TwinEntryDto": {
         "properties": {
           "appointmentId": {
@@ -11522,6 +11580,12 @@
           },
           "region": {
             "type": "string"
+          },
+          "side": {
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "title": {
             "type": "string"
@@ -11585,6 +11649,12 @@
           },
           "status": {
             "type": "string"
+          },
+          "view": {
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
@@ -12392,6 +12462,12 @@
             ]
           },
           "bodyRegion": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "bodySide": {
             "type": [
               "string",
               "null"
@@ -14913,6 +14989,46 @@
         },
         "tags": [
           "transcription-feedback-controller"
+        ]
+      }
+    },
+    "/api/ai/twin-briefing/{patientId}": {
+      "post": {
+        "operationId": "twinBriefing",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "patientId",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TwinBriefingRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/TwinBriefingResponse"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "twin-briefing-controller"
         ]
       }
     },
