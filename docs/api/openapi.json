@@ -12293,6 +12293,19 @@
           },
           "text": {
             "type": "string"
+          },
+          "bodyRegion": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "tooth": {
+            "format": "int32",
+            "type": [
+              "integer",
+              "null"
+            ]
           }
         },
         "required": [
@@ -12303,6 +12316,157 @@
           "reflectionKept",
           "status",
           "text"
+        ],
+        "type": "object"
+      },
+      "TwinEntryDto": {
+        "properties": {
+          "appointmentId": {
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "at": {
+            "type": "string"
+          },
+          "doctorId": {
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "doctorName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "documentId": {
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "key": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "quote": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "region": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "tooth": {
+            "format": "int32",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "type": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "at",
+          "key",
+          "kind",
+          "region",
+          "title"
+        ],
+        "type": "object"
+      },
+      "TwinRegionDto": {
+        "properties": {
+          "attentionAt": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "attentionCount": {
+            "format": "int32",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "attentionReason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "factCount": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "lastAt": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "region": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "factCount",
+          "region",
+          "status"
+        ],
+        "type": "object"
+      },
+      "PatientTwinDto": {
+        "properties": {
+          "alwaysRelevant": {
+            "items": {
+              "$ref": "#/components/schemas/TwinEntryDto"
+            },
+            "type": "array"
+          },
+          "entries": {
+            "items": {
+              "$ref": "#/components/schemas/TwinEntryDto"
+            },
+            "type": "array"
+          },
+          "patientId": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "regions": {
+            "items": {
+              "$ref": "#/components/schemas/TwinRegionDto"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "alwaysRelevant",
+          "entries",
+          "patientId",
+          "regions"
         ],
         "type": "object"
       }
@@ -25513,6 +25677,37 @@
         },
         "tags": [
           "stored-file-controller"
+        ]
+      }
+    },
+    "/api/patients/{id}/twin": {
+      "get": {
+        "operationId": "twin",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/PatientTwinDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "patient-twin-controller"
         ]
       }
     }

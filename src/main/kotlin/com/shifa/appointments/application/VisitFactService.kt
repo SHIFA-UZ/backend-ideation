@@ -49,6 +49,9 @@ class VisitFactService(
         val remoteTaskId: Long?,
         val createdAt: String,
         val committedAt: String?,
+        /** A [com.shifa.appointments.domain.BodyRegion] name, or null on facts documented before the twin. */
+        val bodyRegion: String? = null,
+        val tooth: Int? = null,
     )
 
     data class ClinicPatternDto(
@@ -92,6 +95,8 @@ class VisitFactService(
                     scheduleHint = item.scheduleHint,
                     timesPerDay = item.timesPerDay,
                     durationDays = item.durationDays,
+                    bodyRegion = item.bodyRegion,
+                    tooth = item.tooth,
                     status = PatientVisitFact.Status.DRAFT,
                     reflectionKept = true,
                 )
@@ -109,6 +114,8 @@ class VisitFactService(
                     scheduleHint = item.scheduleHint,
                     timesPerDay = item.timesPerDay,
                     durationDays = item.durationDays,
+                    bodyRegion = item.bodyRegion,
+                    tooth = item.tooth,
                     status = PatientVisitFact.Status.DROPPED,
                     reflectionKept = false,
                     dropReason = item.dropReason,
@@ -323,5 +330,7 @@ class VisitFactService(
         remoteTaskId = fact.remoteTaskId,
         createdAt = fact.createdAt.toString(),
         committedAt = fact.committedAt?.toString(),
+        bodyRegion = fact.bodyRegion?.name,
+        tooth = fact.tooth,
     )
 }

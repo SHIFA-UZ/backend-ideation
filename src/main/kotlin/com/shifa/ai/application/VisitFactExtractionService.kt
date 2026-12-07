@@ -6,6 +6,7 @@ import tools.jackson.module.kotlin.jacksonObjectMapper
 import com.shifa.ai.domain.OutputLanguage
 import com.shifa.ai.domain.TranscriptPromptLeakStripper
 import com.shifa.shared.config.OpenAiProperties
+import com.shifa.appointments.domain.BodyRegion
 import com.shifa.appointments.domain.PatientVisitFact
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -28,6 +29,9 @@ class VisitFactExtractionService(
         const val FACTS_MAX_TOKENS = 1200
         const val MAX_TIMES_PER_DAY = 12
         const val MAX_DURATION_DAYS = 365
+
+        /** The regions the model may choose from, as the prompt lists them. */
+        val REGION_NAMES: String = BodyRegion.entries.joinToString(" | ") { it.name }
     }
 
     private val log = LoggerFactory.getLogger(javaClass)
@@ -48,6 +52,9 @@ class VisitFactExtractionService(
         /** Doses a day and days of treatment as numbers, only when the doctor said them. */
         val timesPerDay: Int? = null,
         val durationDays: Int? = null,
+        /** Where in the body the fact belongs, and the FDI tooth number when a tooth was named. */
+        val bodyRegion: BodyRegion? = null,
+        val tooth: Int? = null,
     )
 
     data class ExtractionResult(
@@ -91,7 +98,9 @@ Return ONLY valid JSON:
       "quote": "exact or near-exact words from the transcript",
       "scheduleHint": "optional dose schedule if spoken, else null",
       "timesPerDay": "MEDICATION only: doses a day as a number if the doctor said it, else null",
-      "durationDays": "MEDICATION only: days of treatment as a number if the doctor said it, else null"
+      "durationDays": "MEDICATION only: days of treatment as a number if the doctor said it, else null",
+      "bodyRegion": "$REGION_NAMES",
+      "tooth": "FDI number of the tooth (11 to 48, primary teeth 51 to 85) if one tooth was named, else null"
     }
   ]
 }
@@ -104,6 +113,9 @@ Rules:
 - DIAGNOSIS: diagnoses the doctor stated out loud (not guesses).
 - THERAPY: therapy / follow-up / non-drug plan steps the doctor stated.
 - SYMPTOM: symptoms the patient reported that the doctor acknowledged.
+- bodyRegion: the one part of the body the item is about. A drug belongs to the region it treats (a blood pressure
+  drug: HEART_CIRCULATION). Use GENERAL when it concerns the whole body or no single region (most allergies).
+- tooth: only when the speaker named the tooth; "the forty-sixth tooth" is 46. Never guess a number.
 - quote MUST be taken from the transcript. If you cannot quote it, omit the item.
 - Prefer fewer accurate items over many weak ones.
 """.trimIndent()
@@ -222,6 +234,8 @@ Language for reason: ${language.name}.
             dropReason = null,
             timesPerDay = spokenNumber(n, "timesPerDay", MAX_TIMES_PER_DAY),
             durationDays = spokenNumber(n, "durationDays", MAX_DURATION_DAYS),
+            bodyRegion = BodyRegion.parse(n.path("bodyRegion").asText(null)),
+            tooth = BodyRegion.fdiTooth(n.path("tooth").asText("").trim().toIntOrNull()),
         )
     }
 

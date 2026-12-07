@@ -40,6 +40,15 @@ class PatientVisitFact(
     @Column(name = "duration_days")
     var durationDays: Int? = null,
 
+    /** Where in the body the fact belongs (the patient twin); null on facts documented before the twin. */
+    @Enumerated(EnumType.STRING)
+    @Column(name = "body_region", length = 32)
+    var bodyRegion: BodyRegion? = null,
+
+    /** FDI number of the tooth, when the fact names one. */
+    @Column
+    var tooth: Int? = null,
+
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 32)
     var status: Status = Status.DRAFT,
