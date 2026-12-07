@@ -25,6 +25,12 @@ interface PatientVisitFactRepository : JpaRepository<PatientVisitFact, Long> {
         status: PatientVisitFact.Status,
     ): List<PatientVisitFact>
 
+    /** One doctor's facts in [status] across all his patients, newest first (Sevara's "To check"). */
+    fun findByDoctorIdAndStatusOrderByCreatedAtDesc(
+        doctorId: Long,
+        status: PatientVisitFact.Status,
+    ): List<PatientVisitFact>
+
     fun findByAppointmentIdAndStatus(
         appointmentId: Long,
         status: PatientVisitFact.Status,

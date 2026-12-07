@@ -48,6 +48,9 @@ import org.springframework.transaction.annotation.Transactional
  * Accounts: seed.doctor1..3@shifa.dev, seed.staff@shifa.dev, seed.patient1..3@shifa.dev (phones
  * +99890000010N), all with password [PASSWORD]. Patients 4 and 5 are doctor-created profiles without a login.
  *
+ * The patient twin's demo accounts (twelve specialists, seed doctors 4 to 15, and the demo patient, seed patient 6)
+ * are [TwinDemoSeeder]; they are added to an environment that was seeded before they existed.
+ *
  * Admins: one per address in `app.dev-seed-admin-emails` (comma-separated), because admin sign-in needs the e-mail
  * second factor (POST /api/auth/admin/request-login-otp), so each must be a real mailbox. Same password. Seeded even
  * when the rest of the data already exists, so they can be added to a running environment.
@@ -75,6 +78,7 @@ class DevSeedRunner(
     private val documentStorage: PatientDocumentStorageService,
     private val adminProfiles: com.shifa.admin.application.AdminProfiles,
     private val environment: Environment,
+    private val twinDemo: TwinDemoSeeder,
     @org.springframework.beans.factory.annotation.Value("\${app.dev-seed-admin-emails:}") private val adminEmails: String,
 ) : ApplicationRunner {
     private val log = LoggerFactory.getLogger(DevSeedRunner::class.java)
@@ -90,6 +94,7 @@ class DevSeedRunner(
         seedAdmins(hash)
         if (users.findByEmail(doctorEmail(1)).isPresent) {
             ensureValidityPeriods()
+            twinDemo.seed(hash)
             log.info("Dev seed already present, nothing to do")
             return
         }
@@ -208,6 +213,7 @@ class DevSeedRunner(
             seedNotification(type, title, patient = patient1, appointmentId = seededAppointments[0].id, taskId = bloodPressure.id)
         }
         log.warn("Dev seed done: 3 doctors, 1 staff, 5 patients, ${statusPlan.size + 2} appointments, 2 documents, 2 tasks, ${Notification.Type.entries.size * 2} notifications")
+        twinDemo.seed(hash)
     }
 
     private fun seedNotification(
