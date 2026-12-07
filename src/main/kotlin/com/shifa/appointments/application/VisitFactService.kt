@@ -52,6 +52,8 @@ class VisitFactService(
         /** A [com.shifa.appointments.domain.BodyRegion] name, or null on facts documented before the twin. */
         val bodyRegion: String? = null,
         val tooth: Int? = null,
+        /** LEFT, RIGHT or BOTH, when the speaker named a side. */
+        val bodySide: String? = null,
     )
 
     data class ClinicPatternDto(
@@ -97,6 +99,7 @@ class VisitFactService(
                     durationDays = item.durationDays,
                     bodyRegion = item.bodyRegion,
                     tooth = item.tooth,
+                    bodySide = item.bodySide,
                     status = PatientVisitFact.Status.DRAFT,
                     reflectionKept = true,
                 )
@@ -116,6 +119,7 @@ class VisitFactService(
                     durationDays = item.durationDays,
                     bodyRegion = item.bodyRegion,
                     tooth = item.tooth,
+                    bodySide = item.bodySide,
                     status = PatientVisitFact.Status.DROPPED,
                     reflectionKept = false,
                     dropReason = item.dropReason,
@@ -332,5 +336,6 @@ class VisitFactService(
         committedAt = fact.committedAt?.toString(),
         bodyRegion = fact.bodyRegion?.name,
         tooth = fact.tooth,
+        bodySide = fact.bodySide?.name,
     )
 }

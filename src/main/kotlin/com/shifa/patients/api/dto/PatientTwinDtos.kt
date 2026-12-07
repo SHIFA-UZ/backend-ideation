@@ -16,7 +16,7 @@ data class TwinEntryDto(
     val key: String,
     /** FACT, DRAFT_FACT, DOCUMENT or PLANNED_VISIT. */
     val kind: String,
-    /** A body region name; GENERAL when none is known. */
+    /** The name of a place in the body (a group of one view of the figure); GENERAL when none is known. */
     val region: String,
     val type: String?,
     val title: String,
@@ -27,6 +27,8 @@ data class TwinEntryDto(
     val doctorName: String?,
     val appointmentId: Long?,
     val documentId: Long?,
+    /** LEFT, RIGHT or BOTH, when the fact names a side of the body. */
+    val side: String?,
 )
 
 data class TwinRegionDto(
@@ -39,6 +41,8 @@ data class TwinRegionDto(
     val attentionReason: String?,
     val attentionCount: Int?,
     val attentionAt: String?,
+    /** ORGANS, SKELETON, MUSCLES, VESSELS or SKIN: the view this place is a group of; null for GENERAL. */
+    val view: String?,
 )
 
 fun PatientTwin.toDto() = PatientTwinDto(
@@ -61,6 +65,7 @@ fun TwinEntry.toDto() = TwinEntryDto(
     doctorName = doctorName,
     appointmentId = appointmentId,
     documentId = documentId,
+    side = side,
 )
 
 fun TwinRegion.toDto() = TwinRegionDto(
@@ -71,4 +76,5 @@ fun TwinRegion.toDto() = TwinRegionDto(
     attentionReason = attention?.reason?.name,
     attentionCount = attention?.count,
     attentionAt = attention?.at?.toString(),
+    view = view,
 )

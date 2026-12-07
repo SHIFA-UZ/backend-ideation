@@ -30,7 +30,7 @@ data class TwinEntry(
     /** Unique in one twin: the kind and the record's id. */
     val key: String,
     val kind: TwinEntryKind,
-    /** A body region name, [PatientTwinRules.GENERAL] when none is known. */
+    /** The name of a place in the body, [PatientTwinRules.GENERAL] when none is known. */
     val region: String,
     /** The fact type or the document category, when there is one. */
     val type: String?,
@@ -42,6 +42,8 @@ data class TwinEntry(
     val doctorName: String?,
     val appointmentId: Long?,
     val documentId: Long?,
+    /** LEFT, RIGHT or BOTH, when the fact names a side of the body. */
+    val side: String? = null,
 )
 
 enum class TwinRegionStatus { ATTENTION, INFO, NONE }
@@ -63,6 +65,8 @@ data class TwinRegion(
     val factCount: Int,
     val lastAt: Instant?,
     val attention: TwinAttention?,
+    /** The view of the figure this place is a group of (ORGANS, SKELETON, MUSCLES, VESSELS, SKIN); null for GENERAL. */
+    val view: String? = null,
 )
 
 /** The pure rules of the twin: which region needs attention, what is always relevant, where a planned visit belongs. */

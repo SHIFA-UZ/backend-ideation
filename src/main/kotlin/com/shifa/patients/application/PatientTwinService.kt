@@ -28,6 +28,9 @@ class PatientTwinService(
 ) {
     private companion object {
         val PLANNED = setOf(Appointment.Status.REQUESTED, Appointment.Status.CONFIRMED, Appointment.Status.PENDING_PAYMENT)
+
+        /** The view of the figure each place is a group of. */
+        val VIEWS: Map<String, String?> = BodyRegion.entries.associate { it.name to it.view?.name }
     }
 
     @Transactional(readOnly = true)
@@ -48,7 +51,8 @@ class PatientTwinService(
         return PatientTwin(
             patientId = patientId,
             alwaysRelevant = PatientTwinRules.alwaysRelevant(entries),
-            regions = PatientTwinRules.regions(BodyRegion.entries.map { it.name }, entries, now),
+            regions = PatientTwinRules.regions(BodyRegion.entries.map { it.name }, entries, now)
+                .map { it.copy(view = VIEWS[it.region]) },
             entries = entries,
         )
     }
@@ -66,6 +70,7 @@ class PatientTwinService(
         doctorName = names[fact.doctorId],
         appointmentId = fact.appointmentId,
         documentId = null,
+        side = fact.bodySide?.name,
     )
 
     /** Documents are placed under GENERAL until an agent reads what they are about. */

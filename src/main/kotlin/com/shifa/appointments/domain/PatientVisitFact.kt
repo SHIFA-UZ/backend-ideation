@@ -49,6 +49,11 @@ class PatientVisitFact(
     @Column
     var tooth: Int? = null,
 
+    /** The side of the body, when the speaker named one. */
+    @Enumerated(EnumType.STRING)
+    @Column(name = "body_side", length = 8)
+    var bodySide: BodySide? = null,
+
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 32)
     var status: Status = Status.DRAFT,

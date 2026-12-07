@@ -76,6 +76,9 @@ enum class LlmPurpose {
 
     /** The visit scribe's text steps: the SOAP summary and the visit facts. */
     SCRIBE,
+
+    /** A briefing written from the patient twin's confirmed facts. */
+    TWIN_BRIEFING,
 }
 
 /** Deterministic request category used for optional per-category routes. */
