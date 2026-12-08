@@ -52,6 +52,7 @@ class PatientCopilotController(
     @org.springframework.beans.factory.annotation.Qualifier("sseTaskExecutor") private val sseExecutor: Executor,
     private val currentPatient: com.shifa.patients.application.CurrentPatientResolver,
     private val publicUrls: com.shifa.shared.PublicUrls,
+    private val chatRecorder: com.shifa.ai.application.AiChatRecorder,
 ) {
     private companion object {
         /** A stream that is still open after five minutes is stuck; close it instead of holding the thread forever. */
@@ -141,13 +142,14 @@ class PatientCopilotController(
         stream {
             try {
                 var clientConnected = true
+                val answer = StringBuilder()
                 val conversation = try {
                     request.resolvedMessages()
                 } catch (ex: IllegalArgumentException) {
                     throw AiStreamException("VALIDATION", ex.message ?: "Invalid AI request")
                 }
+                val latestUser = conversation.asReversed().firstOrNull { it.role == "user" }?.content.orEmpty()
                 runBlocking {
-                    val latestUser = conversation.asReversed().firstOrNull { it.role == "user" }?.content.orEmpty()
                     val intent = copilotContextService.detectIntent(latestUser)
                     val coreContext = copilotContextService.getPatientContextJson(profile, intent)
                     val docsContext = if (intent == PatientCopilotContextService.Intent.DOCUMENTS) {
@@ -169,10 +171,25 @@ class PatientCopilotController(
                         extraContext = extraContext
                     ).collect { token ->
                         if (!clientConnected) return@collect
+                        answer.append(token)
                         clientConnected = SseIoSupport.sendText(emitter, token)
                     }
                 }
                 if (clientConnected) {
+                    // The whole answer reached the patient: keep the turn with their chats (only when the app named the chat).
+                    val saved = chatRecorder.record(
+                        com.shifa.ai.application.AiChatOwner(principal.user.id, com.shifa.ai.domain.AiChatAudience.PATIENT),
+                        com.shifa.ai.application.AiChatTurn(
+                            conversationId = request.conversationId,
+                            language = request.language.isoCode,
+                            question = latestUser,
+                            answer = answer.toString(),
+                            requestId = requestId,
+                        ),
+                    )
+                    if (saved != null && request.savedEvent == true) {
+                        SseIoSupport.sendEvent(emitter, SseEmitter.event().name("saved").data(objectMapper.writeValueAsString(saved)))
+                    }
                     SseIoSupport.completeQuietly(emitter)
                 }
             } catch (ex: AiStreamException) {

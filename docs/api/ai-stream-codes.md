@@ -32,6 +32,30 @@ produces `text/event-stream`:
 
 `requestId` is the request's `X-Request-Id`: show it in the error so a report can be matched to a log line.
 
+## Stored chats and `event: saved` (2026-12-08)
+
+`POST /api/ai/morning/stream` and `POST /api/patients/me/copilot/stream` keep a finished turn on the server when the
+request names its chat (`conversationId`, at most 128 characters; the patient request has the field since this
+change): the last user message of the request and the answer the server produced, with its cards. The history an app
+sends along is not copied. Nothing is stored for a request without `conversationId`, for a stream that failed, or for
+one the client left before the end. `POST /api/ai/stream` (the doctor's patient chat) is not stored.
+
+With `"savedEvent": true` in the request, the stream ends with `event: saved`,
+`data: {"conversationId", "questionId", "answerId"}`; `answerId` is what a rating names. The event is sent only on
+request because apps released before it show an unknown event as answer text.
+
+| Route (doctor; the patient's are the same under `/api/patients/me/copilot`) | Does |
+|---|---|
+| `GET /api/ai/chats`, `GET /api/ai/chats/page` | The account's chats, the most recently used first, without messages |
+| `GET /api/ai/chats/{conversationId}` | One chat with its messages (`role` `user` or `assistant`, `tools[] {name, payload}`, `rating`) |
+| `PUT /api/ai/chats/{conversationId}/title` | Rename (`{"title"}`) |
+| `DELETE /api/ai/chats/{conversationId}`, `DELETE /api/ai/chats` | Delete one chat, or all, for good |
+| `PUT /api/ai/chat-messages/{messageId}/rating` | `{"rating": "UP" \| "DOWN" \| null, "reason", "comment"}`; reason (`WRONG`, `INCOMPLETE`, `NOT_WHAT_I_ASKED`, `WRONG_LANGUAGE`, `UNSAFE`, `OTHER`) and comment are kept with `DOWN` only |
+| `GET`, `PUT /api/ai/training-consent` | The one consent: may Shifa train its AI on this account's chats. `{"decided", "allowed", "decidedAt", "textVersion"}`; `PUT {"allowed", "textVersion", "language"}` |
+
+A chat of another account is a 404. Each message keeps the training choice that was in force when it was stored; a
+later yes does not reach back, and a no stops marking new messages.
+
 ## Tool hints (`event: tool`, morning stream)
 
 Next to the English `spokenHint`, a tool payload may carry `hint: {code, params}`; params hold ids, counts, names

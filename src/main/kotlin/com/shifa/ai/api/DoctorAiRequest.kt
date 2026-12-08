@@ -20,7 +20,12 @@ data class DoctorAiRequest(
     @get:Size(max = 4000, message = "Question must not exceed 4000 characters")
     val question: String? = null,
     val messages: List<AiMessageDto>? = null,
-    val language: OutputLanguage
+    val language: OutputLanguage,
+    /**
+     * True: the app reads the `saved` event the morning stream ends with (the ids of the stored turn, for rating an
+     * answer). Apps that do not say so never get it: they show an event they do not know as answer text.
+     */
+    val savedEvent: Boolean? = null,
 ) {
     fun resolvedMessages(): List<AiMessageDto> {
         val cleaned = messages

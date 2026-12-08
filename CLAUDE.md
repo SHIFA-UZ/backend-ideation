@@ -82,7 +82,7 @@ Four roles — `DOCTOR`, `PATIENT`, `ADMIN`, `CLINIC_STAFF`. Users can hold mult
 ### Route Authorization
 
 - `/api/patients/me/**`, `/api/tasks/my-tasks/**`, `/api/payments/**` → PATIENT
-- `/api/doctors/me/**`, `/api/consultations/**`, `/api/doctor/**`, `/api/clinical-engine/**`, `/api/tasks/**` (except `my-tasks`), `/api/ai/memories/**` → DOCTOR only
+- `/api/doctors/me/**`, `/api/consultations/**`, `/api/doctor/**`, `/api/clinical-engine/**`, `/api/tasks/**` (except `my-tasks`), `/api/ai/memories/**`, `/api/ai/chats/**`, `/api/ai/chat-messages/**`, `/api/ai/training-consent` → DOCTOR only
 - `/api/patients/**`, `/api/appointments/**`, `/api/calendar/**`, `/api/messages/**`, `/api/clinics/**`, `/api/treatment-plans/**` → DOCTOR or CLINIC_STAFF; `/api/schedule/**` reads, booking and blocks for both, other schedule mutations DOCTOR only
 - Fallback: `anyRequest().authenticated()` (any signed-in user), so every new route gets an explicit rule
 - `/api/notifications/**`, `/api/ai/**`, `/api/video/**`, `/api/geocode/**` → any authenticated user (geocoding: 30 calls a minute per account)
@@ -268,6 +268,12 @@ These rules apply to ALL code written in this project. Follow them strictly.
 - `AiStreamException` for structured error handling during streaming (codes: `SAFETY_BLOCK`, `RATE_LIMIT`, `VALIDATION`, `PROVIDER_ERROR`).
 - AI service uses `SimpleRateLimiter` to cap OpenAI requests.
 - `PatientAiContextBuilder` (`@Component`) builds context from patient data for AI prompts.
+- AI chats are kept on the server (`AiChatService`, tables `ai_chat_*`, V137): the morning stream and the patient
+  co-pilot stream store the user's last message and the server's own answer when the answer is complete and the app
+  sent a `conversationId` (`AiChatRecorder`; a failure to store never fails the stream). Rules: a chat is readable
+  only by its account (no admin route); it stays until its user deletes it or the account; training on chats needs
+  the user's yes (`ai_training_consents`, off by default), and each message keeps the choice in force when it was
+  stored (`training_allowed`, never updated). The `saved` event is sent only to apps that ask (`savedEvent: true`).
 
 ### Database & Migrations
 
