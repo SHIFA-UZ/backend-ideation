@@ -147,6 +147,8 @@ class SecurityConfig(
                 it.requestMatchers("/api/care-partnerships/**").hasRole("DOCTOR")
                 // Intelligence memories are doctor-scoped; must be before the shared /api/ai/** matcher.
                 it.requestMatchers("/api/ai/memories", "/api/ai/memories/**").hasRole("DOCTOR")
+                // The doctor's own Intelligence chats, their ratings and the training consent (the patient's are under /api/patients/me).
+                it.requestMatchers("/api/ai/chats", "/api/ai/chats/**", "/api/ai/chat-messages/**", "/api/ai/training-consent").hasRole("DOCTOR")
                 // Shared (authenticated): notifications, AI, video
                 it.requestMatchers("/api/notifications/**", "/api/ai/**", "/api/video/**").authenticated()
                 // Address lookups for the apps (any signed-in account; rate-limited in GeocodingService)

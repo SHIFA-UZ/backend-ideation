@@ -19,6 +19,7 @@ class PatientAccountDeletionService(
     private val messages: com.shifa.chat.application.Messages,
     private val storage: com.shifa.shared.storage.FileStorage,
     private val userRoles: UserRoles,
+    private val aiChats: com.shifa.ai.application.AiChatService,
 ) {
     private val log = LoggerFactory.getLogger(PatientAccountDeletionService::class.java)
 
@@ -51,6 +52,9 @@ class PatientAccountDeletionService(
 
         // 1) Revoke sessions first so access is removed immediately.
         userManagementService.forceLogout(userId, revokedBy = null)
+
+        // 1b) The patient's Shifa AI chats are deleted for good, and a yes to training on them ends.
+        aiChats.forgetAccountSide(userId, com.shifa.ai.domain.AiChatAudience.PATIENT)
 
         // 2) Hard delete chat (conversations/messages) + remove stored chat attachment files.
         val patientConvs = conversations.findByPatientParticipantIdOrderByLastMessageDesc(patientId)

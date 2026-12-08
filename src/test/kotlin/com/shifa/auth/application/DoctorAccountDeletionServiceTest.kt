@@ -38,8 +38,9 @@ class DoctorAccountDeletionServiceTest {
     private val userManagement = mock(UserManagementService::class.java)
     private val emailOtp = mock(EmailOtpService::class.java)
     private val userRoles = mock(UserRoles::class.java)
+    private val aiChats = mock(com.shifa.ai.application.AiChatService::class.java)
     private val service = DoctorAccountDeletionService(
-        users, doctors, appointments, subscriptions, memberships, pushTokens, userManagement, emailOtp, userRoles,
+        users, doctors, appointments, subscriptions, memberships, pushTokens, userManagement, emailOtp, userRoles, aiChats,
     )
 
     private val purpose = EmailVerificationCode.PURPOSE_ACCOUNT_DELETION
@@ -107,6 +108,7 @@ class DoctorAccountDeletionServiceTest {
 
         verify(userManagement).forceLogout(7L, null)
         verify(pushTokens).unregister(3L, "dev-1")
+        verify(aiChats).forgetAccountSide(7L, com.shifa.ai.domain.AiChatAudience.DOCTOR)
         assertFalse(user.enabled)
         assertEquals(User.AccountStatus.DELETED, user.accountStatus)
         assertNull(user.email)

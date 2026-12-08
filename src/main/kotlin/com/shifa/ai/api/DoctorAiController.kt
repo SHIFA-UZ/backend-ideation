@@ -52,6 +52,7 @@ class DoctorAiController(
     private val transcriptionService: TranscriptionService,
     private val uploadGuard: com.shifa.shared.UploadGuard,
     @org.springframework.beans.factory.annotation.Qualifier("sseTaskExecutor") private val sseExecutor: Executor,
+    private val chatRecorder: com.shifa.ai.application.AiChatRecorder,
 ) {
     private companion object {
         /** A stream that is still open after five minutes is stuck; close it instead of holding the thread forever. */
@@ -257,6 +258,8 @@ class DoctorAiController(
                     throw AiStreamException("VALIDATION", ex.message ?: "Invalid AI request")
                 }
                 var clientConnected = true
+                val answer = StringBuilder()
+                val cards = ArrayList<com.shifa.ai.application.AiChatTool>()
                 runBlocking {
                     morningAiService.streamMorningAssistant(
                         doctor = principal.profile,
@@ -268,9 +271,12 @@ class DoctorAiController(
                     ).collect { event ->
                         if (!clientConnected) return@collect
                         clientConnected = when (event) {
-                            is com.shifa.ai.application.MorningStreamEvent.Token ->
+                            is com.shifa.ai.application.MorningStreamEvent.Token -> {
+                                answer.append(event.text)
                                 SseIoSupport.sendText(emitter, event.text)
+                            }
                             is com.shifa.ai.application.MorningStreamEvent.Tool -> {
+                                cards += com.shifa.ai.application.AiChatTool(event.name, event.payload)
                                 val payload = objectMapper.writeValueAsString(
                                     mapOf("name" to event.name, "payload" to event.payload)
                                 )
@@ -283,6 +289,21 @@ class DoctorAiController(
                     }
                 }
                 if (clientConnected) {
+                    // The whole answer reached the doctor: keep the turn (his message and this answer) with his chats.
+                    val saved = chatRecorder.record(
+                        com.shifa.ai.application.AiChatOwner(principal.profile.user.id, com.shifa.ai.domain.AiChatAudience.DOCTOR),
+                        com.shifa.ai.application.AiChatTurn(
+                            conversationId = request.conversationId,
+                            language = request.language.isoCode,
+                            question = conversation.lastOrNull { it.role == "user" }?.content.orEmpty(),
+                            answer = answer.toString(),
+                            tools = cards,
+                            requestId = requestId,
+                        ),
+                    )
+                    if (saved != null && request.savedEvent == true) {
+                        SseIoSupport.sendEvent(emitter, SseEmitter.event().name("saved").data(objectMapper.writeValueAsString(saved)))
+                    }
                     SseIoSupport.completeQuietly(emitter)
                 }
             } catch (ex: AiStreamException) {

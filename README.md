@@ -261,7 +261,7 @@ All routes are under `/api/`. The full contract is `docs/api/openapi.json` (Swag
 | `/api/public/**` (except `POST .../reviews`, any signed-in user) | public | doctor directory, clinics, professions, config |
 | `/api/patients/me/**` | PATIENT | profile, appointments, documents, messages, co-pilot, account deletion |
 | `/api/tasks/my-tasks/**`, `/api/payments/**` | PATIENT | remote-care check-ins, checkout and payment status |
-| `/api/doctors/me/**`, `/api/consultations/**`, `/api/doctor/**`, `/api/clinical-engine/**`, `/api/tasks/**` (except `my-tasks`), `/api/ai/memories/**` | DOCTOR | profile, services, locations, settings, notes, analytics, subscription, remote-care tasks, AI memories |
+| `/api/doctors/me/**`, `/api/consultations/**`, `/api/doctor/**`, `/api/clinical-engine/**`, `/api/tasks/**` (except `my-tasks`), `/api/ai/memories/**`, `/api/ai/chats/**`, `/api/ai/chat-messages/**`, `/api/ai/training-consent` | DOCTOR | profile, services, locations, settings, notes, analytics, subscription, remote-care tasks, AI memories, the doctor's own AI chats |
 | `/api/patients/**`, `/api/appointments/**`, `/api/calendar/**`, `/api/messages/**`, `/api/clinics/**`, `/api/treatment-plans/**`, `/api/schedule/**` (staff: reads, booking and blocks; other schedule changes DOCTOR only) | DOCTOR, CLINIC_STAFF | roster, booking, calendar, chat, clinic workspace and finance, plans |
 | `/api/notifications/**`, `/api/ai/**`, `/api/video/**` | any signed-in user | feed, AI, video tokens |
 | `/api/admin/**` | ADMIN | users, doctors, clinics, payments, storage migration, audit |

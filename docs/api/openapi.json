@@ -260,6 +260,155 @@
         ],
         "type": "object"
       },
+      "AiChatDetail": {
+        "properties": {
+          "conversationId": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "language": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "messages": {
+            "items": {
+              "$ref": "#/components/schemas/AiChatMessageView"
+            },
+            "type": "array"
+          },
+          "title": {
+            "type": "string"
+          },
+          "titleCustom": {
+            "type": "boolean"
+          },
+          "updatedAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "conversationId",
+          "createdAt",
+          "messages",
+          "title",
+          "titleCustom",
+          "updatedAt"
+        ],
+        "type": "object"
+      },
+      "AiChatMessageView": {
+        "properties": {
+          "content": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "rating": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "ratingComment": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "ratingReason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "role": {
+            "type": "string"
+          },
+          "tools": {
+            "items": {
+              "$ref": "#/components/schemas/AiChatTool"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "content",
+          "createdAt",
+          "id",
+          "role",
+          "tools"
+        ],
+        "type": "object"
+      },
+      "AiChatSummary": {
+        "properties": {
+          "conversationId": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "language": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "messageCount": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "preview": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "title": {
+            "type": "string"
+          },
+          "titleCustom": {
+            "type": "boolean"
+          },
+          "updatedAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "conversationId",
+          "createdAt",
+          "messageCount",
+          "title",
+          "titleCustom",
+          "updatedAt"
+        ],
+        "type": "object"
+      },
+      "AiChatTool": {
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "payload": {
+            "additionalProperties": {},
+            "type": "object"
+          }
+        },
+        "required": [
+          "name",
+          "payload"
+        ],
+        "type": "object"
+      },
       "AiDraftNoteExportDto": {
         "properties": {
           "aiLabel": {
@@ -382,6 +531,33 @@
           "provider",
           "tokensIn",
           "tokensOut"
+        ],
+        "type": "object"
+      },
+      "AiTrainingConsentState": {
+        "properties": {
+          "allowed": {
+            "type": "boolean"
+          },
+          "decided": {
+            "type": "boolean"
+          },
+          "decidedAt": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "textVersion": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "allowed",
+          "decided"
         ],
         "type": "object"
       },
@@ -4345,6 +4521,12 @@
               "string",
               "null"
             ]
+          },
+          "savedEvent": {
+            "type": [
+              "boolean",
+              "null"
+            ]
           }
         },
         "required": [
@@ -7152,6 +7334,52 @@
         },
         "type": "object"
       },
+      "PageAiChatSummary": {
+        "properties": {
+          "content": {
+            "items": {
+              "$ref": "#/components/schemas/AiChatSummary"
+            },
+            "type": "array"
+          },
+          "empty": {
+            "type": "boolean"
+          },
+          "first": {
+            "type": "boolean"
+          },
+          "last": {
+            "type": "boolean"
+          },
+          "number": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "numberOfElements": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "pageable": {
+            "$ref": "#/components/schemas/PageableObject"
+          },
+          "size": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "sort": {
+            "$ref": "#/components/schemas/SortObject"
+          },
+          "totalElements": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "totalPages": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
       "PageAppointmentDto": {
         "properties": {
           "content": {
@@ -8030,6 +8258,14 @@
       },
       "PatientCopilotAiRequest": {
         "properties": {
+          "conversationId": {
+            "maxLength": 128,
+            "minLength": 0,
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "language": {
             "enum": [
               "EN",
@@ -8052,6 +8288,12 @@
             "minLength": 0,
             "type": [
               "string",
+              "null"
+            ]
+          },
+          "savedEvent": {
+            "type": [
+              "boolean",
               "null"
             ]
           }
@@ -9850,6 +10092,43 @@
         },
         "type": "object"
       },
+      "RateAiChatMessageRequest": {
+        "properties": {
+          "comment": {
+            "maxLength": 1000,
+            "minLength": 0,
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "rating": {
+            "enum": [
+              "UP",
+              "DOWN"
+            ],
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "reason": {
+            "enum": [
+              "WRONG",
+              "INCOMPLETE",
+              "NOT_WHAT_I_ASKED",
+              "WRONG_LANGUAGE",
+              "UNSAFE",
+              "OTHER"
+            ],
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
       "RecordPaymentRequest": {
         "properties": {
           "amountMinor": {
@@ -10086,6 +10365,19 @@
           "key",
           "lastName",
           "password"
+        ],
+        "type": "object"
+      },
+      "RenameAiChatRequest": {
+        "properties": {
+          "title": {
+            "maxLength": 160,
+            "minLength": 0,
+            "type": "string"
+          }
+        },
+        "required": [
+          "title"
         ],
         "type": "object"
       },
@@ -10515,6 +10807,31 @@
           "paymentType",
           "prices",
           "title"
+        ],
+        "type": "object"
+      },
+      "SetAiTrainingConsentRequest": {
+        "properties": {
+          "allowed": {
+            "type": "boolean"
+          },
+          "language": {
+            "maxLength": 8,
+            "minLength": 0,
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "textVersion": {
+            "maxLength": 32,
+            "minLength": 0,
+            "type": "string"
+          }
+        },
+        "required": [
+          "allowed",
+          "textVersion"
         ],
         "type": "object"
       },
@@ -14479,6 +14796,236 @@
         ]
       }
     },
+    "/api/ai/chat-messages/{messageId}/rating": {
+      "put": {
+        "operationId": "rateAiChatMessage",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "messageId",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RateAiChatMessageRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/AiChatMessageView"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "ai-chat-controller"
+        ]
+      }
+    },
+    "/api/ai/chats": {
+      "delete": {
+        "operationId": "deleteAllAiChats",
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "additionalProperties": {},
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "ai-chat-controller"
+        ]
+      },
+      "get": {
+        "operationId": "listAiChats",
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/AiChatSummary"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "ai-chat-controller"
+        ]
+      }
+    },
+    "/api/ai/chats/page": {
+      "get": {
+        "operationId": "listAiChatsPage",
+        "parameters": [
+          {
+            "description": "Zero-based page index (0..N)",
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "The size of the page to be returned",
+            "in": "query",
+            "name": "size",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Sorting criteria in the format: property,(asc|desc). Default sort order is ascending. Multiple sort criteria are supported.",
+            "in": "query",
+            "name": "sort",
+            "required": false,
+            "schema": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/PageAiChatSummary"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "ai-chat-controller"
+        ]
+      }
+    },
+    "/api/ai/chats/{conversationId}": {
+      "delete": {
+        "operationId": "deleteAiChat",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "conversationId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "ai-chat-controller"
+        ]
+      },
+      "get": {
+        "operationId": "openAiChat",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "conversationId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/AiChatDetail"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "ai-chat-controller"
+        ]
+      }
+    },
+    "/api/ai/chats/{conversationId}/title": {
+      "put": {
+        "operationId": "renameAiChat",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "conversationId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RenameAiChatRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/AiChatSummary"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "ai-chat-controller"
+        ]
+      }
+    },
     "/api/ai/clinic-patterns": {
       "get": {
         "operationId": "clinicPatterns",
@@ -14866,6 +15413,54 @@
         },
         "tags": [
           "diagnosis-suggestion-controller"
+        ]
+      }
+    },
+    "/api/ai/training-consent": {
+      "get": {
+        "operationId": "aiTrainingConsent",
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/AiTrainingConsentState"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "ai-chat-controller"
+        ]
+      },
+      "put": {
+        "operationId": "setAiTrainingConsent",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetAiTrainingConsentRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/AiTrainingConsentState"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "ai-chat-controller"
         ]
       }
     },
@@ -20854,6 +21449,236 @@
         ]
       }
     },
+    "/api/patients/me/copilot/chat-messages/{messageId}/rating": {
+      "put": {
+        "operationId": "rateCopilotMessage",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "messageId",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RateAiChatMessageRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/AiChatMessageView"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "patient-ai-chat-controller"
+        ]
+      }
+    },
+    "/api/patients/me/copilot/chats": {
+      "delete": {
+        "operationId": "deleteAllCopilotChats",
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "additionalProperties": {},
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "patient-ai-chat-controller"
+        ]
+      },
+      "get": {
+        "operationId": "listCopilotChats",
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/AiChatSummary"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "patient-ai-chat-controller"
+        ]
+      }
+    },
+    "/api/patients/me/copilot/chats/page": {
+      "get": {
+        "operationId": "listCopilotChatsPage",
+        "parameters": [
+          {
+            "description": "Zero-based page index (0..N)",
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "The size of the page to be returned",
+            "in": "query",
+            "name": "size",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Sorting criteria in the format: property,(asc|desc). Default sort order is ascending. Multiple sort criteria are supported.",
+            "in": "query",
+            "name": "sort",
+            "required": false,
+            "schema": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/PageAiChatSummary"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "patient-ai-chat-controller"
+        ]
+      }
+    },
+    "/api/patients/me/copilot/chats/{conversationId}": {
+      "delete": {
+        "operationId": "deleteCopilotChat",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "conversationId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "patient-ai-chat-controller"
+        ]
+      },
+      "get": {
+        "operationId": "openCopilotChat",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "conversationId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/AiChatDetail"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "patient-ai-chat-controller"
+        ]
+      }
+    },
+    "/api/patients/me/copilot/chats/{conversationId}/title": {
+      "put": {
+        "operationId": "renameCopilotChat",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "conversationId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RenameAiChatRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/AiChatSummary"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "patient-ai-chat-controller"
+        ]
+      }
+    },
     "/api/patients/me/copilot/resolve-booking": {
       "post": {
         "operationId": "resolveBookingFromChat",
@@ -20977,6 +21802,54 @@
         },
         "tags": [
           "patient-copilot-controller"
+        ]
+      }
+    },
+    "/api/patients/me/copilot/training-consent": {
+      "get": {
+        "operationId": "copilotTrainingConsent",
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/AiTrainingConsentState"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "patient-ai-chat-controller"
+        ]
+      },
+      "put": {
+        "operationId": "setCopilotTrainingConsent",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetAiTrainingConsentRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/AiTrainingConsentState"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "patient-ai-chat-controller"
         ]
       }
     },

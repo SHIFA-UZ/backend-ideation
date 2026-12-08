@@ -11,7 +11,12 @@ data class PatientCopilotAiRequest(
     @get:Size(max = 4000, message = "Question must not exceed 4000 characters")
     val question: String? = null,
     val messages: List<AiMessageDto>? = null,
-    val language: OutputLanguage
+    val language: OutputLanguage,
+    /** The app's id of this chat. With it the turn is stored on the server; without it (older apps) nothing is. */
+    @get:Size(max = 128, message = "Conversation id must not exceed 128 characters")
+    val conversationId: String? = null,
+    /** True: the app reads the `saved` event the stream ends with. Older apps would show it as answer text. */
+    val savedEvent: Boolean? = null,
 ) {
     fun resolvedMessages(): List<AiMessageDto> {
         val cleaned = messages

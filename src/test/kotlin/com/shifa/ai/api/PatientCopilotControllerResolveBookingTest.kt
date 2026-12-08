@@ -51,6 +51,7 @@ class PatientCopilotControllerResolveBookingTest {
             sseExecutor = java.util.concurrent.Executor { it.run() },
             currentPatient = com.shifa.patients.application.CurrentPatientResolver(patientProfiles),
             publicUrls = com.shifa.shared.PublicUrls(AppProperties()),
+            chatRecorder = mock(com.shifa.ai.application.AiChatRecorder::class.java),
         )
     }
 

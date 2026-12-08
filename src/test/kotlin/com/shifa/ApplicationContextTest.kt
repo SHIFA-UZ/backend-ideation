@@ -17,8 +17,10 @@ import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc
 import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.test.web.servlet.MockMvc
+import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post
+import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put
 import org.springframework.http.MediaType
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.content
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath
@@ -55,6 +57,7 @@ class ApplicationContextTest {
     @Autowired lateinit var trafficRepository: com.shifa.admin.infrastructure.TrafficRollupRepository
     @Autowired lateinit var jdbc: org.springframework.jdbc.core.JdbcTemplate
     @Autowired lateinit var bookingWorkflows: com.shifa.appointments.application.IntelligenceBookingWorkflowService
+    @Autowired lateinit var aiChats: com.shifa.ai.application.AiChatService
 
     @Test
     fun `context loads, migrations apply and entities match the schema`() {
@@ -128,6 +131,97 @@ class ApplicationContextTest {
             val token = objectMapper.readTree(login).path("token").asString()
             mockMvc.perform(get("/api/public/doctors").header("Authorization", "Bearer $token")).andExpect(status().isOk)
         }
+    }
+
+    /**
+     * The AI chats on a real database: a stored turn shows in its owner's list with its card, carries the training
+     * choice of that moment, can be rated and deleted by its owner only, and the doctor routes refuse a patient.
+     */
+    @Test
+    fun `ai chats are stored per account, rated and deleted by their owner only`() {
+        fun token(app: String, user: String): String {
+            val login = mockMvc.perform(
+                post("/api/auth/login").param("app", app).contentType(MediaType.APPLICATION_JSON)
+                    .content("""{"username":"$user","password":"Dev12345!"}"""),
+            ).andExpect(status().isOk).andReturn().response.contentAsString
+            return "Bearer " + objectMapper.readTree(login).path("token").asString()
+        }
+        val doctor = token("doctor", "seed.doctor1@shifa.dev")
+        val otherDoctor = token("doctor", "seed.doctor2@shifa.dev")
+        val patient = token("patient", "seed.patient1@shifa.dev")
+        val doctorUserId = jdbc.queryForObject("SELECT id FROM users WHERE lower(email) = 'seed.doctor1@shifa.dev'", Long::class.java)!!
+        val owner = com.shifa.ai.application.AiChatOwner(doctorUserId, com.shifa.ai.domain.AiChatAudience.DOCTOR)
+        val chat = "it-chat-${System.nanoTime()}"
+
+        mockMvc.perform(
+            put("/api/ai/training-consent").header("Authorization", doctor).contentType(MediaType.APPLICATION_JSON)
+                .content("""{"allowed":true,"textVersion":"test-v1","language":"en"}"""),
+        ).andExpect(status().isOk).andExpect(jsonPath("$.decided").value(true)).andExpect(jsonPath("$.allowed").value(true))
+
+        val saved = aiChats.record(
+            owner,
+            com.shifa.ai.application.AiChatTurn(
+                conversationId = chat,
+                language = "en",
+                question = "What is on today?",
+                answer = "Two visits.",
+                tools = listOf(com.shifa.ai.application.AiChatTool("appointment_list", mapOf("count" to 2))),
+            ),
+        ) ?: fail("the turn was not stored")
+
+        mockMvc.perform(get("/api/ai/chats").header("Authorization", doctor))
+            .andExpect(status().isOk)
+            .andExpect(jsonPath("$[0].conversationId").value(chat))
+            .andExpect(jsonPath("$[0].title").value("What is on today?"))
+            .andExpect(jsonPath("$[0].messageCount").value(2))
+        mockMvc.perform(get("/api/ai/chats/page").param("size", "1").header("Authorization", doctor))
+            .andExpect(status().isOk)
+            .andExpect(jsonPath("$.content[0].conversationId").value(chat))
+        mockMvc.perform(get("/api/ai/chats/$chat").header("Authorization", doctor))
+            .andExpect(status().isOk)
+            .andExpect(jsonPath("$.messages.length()").value(2))
+            .andExpect(jsonPath("$.messages[0].role").value("user"))
+            .andExpect(jsonPath("$.messages[1].role").value("assistant"))
+            .andExpect(jsonPath("$.messages[1].tools[0].name").value("appointment_list"))
+            .andExpect(jsonPath("$.messages[1].tools[0].payload.count").value(2))
+        val markedForTraining = jdbc.queryForObject(
+            "SELECT count(*) FROM ai_chat_messages WHERE id IN (?, ?) AND training_allowed",
+            Long::class.java,
+            saved.questionId,
+            saved.answerId,
+        )
+        assertTrue(markedForTraining == 2L, "both halves of the turn carry the yes that was in force")
+
+        // Another doctor sees and changes nothing of it; a patient is refused on the doctor routes and has an own list.
+        mockMvc.perform(get("/api/ai/chats/$chat").header("Authorization", otherDoctor)).andExpect(status().isNotFound)
+        val thumbsDown = """{"rating":"DOWN","reason":"WRONG","comment":"not true"}"""
+        mockMvc.perform(
+            put("/api/ai/chat-messages/${saved.answerId}/rating").header("Authorization", otherDoctor)
+                .contentType(MediaType.APPLICATION_JSON).content(thumbsDown),
+        ).andExpect(status().isNotFound)
+        mockMvc.perform(delete("/api/ai/chats/$chat").header("Authorization", otherDoctor)).andExpect(status().isNotFound)
+        mockMvc.perform(get("/api/ai/chats").header("Authorization", patient)).andExpect(status().isForbidden)
+        mockMvc.perform(get("/api/patients/me/copilot/chats").header("Authorization", patient)).andExpect(status().isOk)
+        mockMvc.perform(get("/api/patients/me/copilot/training-consent").header("Authorization", patient)).andExpect(status().isOk)
+
+        mockMvc.perform(
+            put("/api/ai/chat-messages/${saved.answerId}/rating").header("Authorization", doctor)
+                .contentType(MediaType.APPLICATION_JSON).content(thumbsDown),
+        ).andExpect(status().isOk).andExpect(jsonPath("$.rating").value("DOWN")).andExpect(jsonPath("$.ratingReason").value("WRONG"))
+        mockMvc.perform(
+            put("/api/ai/chats/$chat/title").header("Authorization", doctor).contentType(MediaType.APPLICATION_JSON)
+                .content("""{"title":"Today"}"""),
+        ).andExpect(status().isOk).andExpect(jsonPath("$.title").value("Today")).andExpect(jsonPath("$.titleCustom").value(true))
+
+        // The owner deletes it: the chat and its messages are gone, and the training choice goes back to no.
+        mockMvc.perform(delete("/api/ai/chats/$chat").header("Authorization", doctor)).andExpect(status().isNoContent)
+        mockMvc.perform(delete("/api/ai/chats/$chat").header("Authorization", doctor)).andExpect(status().isNotFound)
+        val left = jdbc.queryForObject("SELECT count(*) FROM ai_chat_messages WHERE id IN (?, ?)", Long::class.java, saved.questionId, saved.answerId)
+        assertTrue(left == 0L, "the messages go with their chat")
+        mockMvc.perform(
+            put("/api/ai/training-consent").header("Authorization", doctor).contentType(MediaType.APPLICATION_JSON)
+                .content("""{"allowed":false,"textVersion":"test-v1"}"""),
+        ).andExpect(status().isOk).andExpect(jsonPath("$.allowed").value(false))
     }
 
     companion object {
