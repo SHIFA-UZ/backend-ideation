@@ -44,7 +44,15 @@ data class TwinEntry(
     val documentId: Long?,
     /** LEFT, RIGHT or BOTH, when the fact names a side of the body. */
     val side: String? = null,
+    /**
+     * Every visit that confirmed this fact, oldest first, when more than one did (see [PatientTwinRules.mergeRepeated]);
+     * empty for a fact confirmed once. The entry itself is the oldest confirmation.
+     */
+    val confirmedBy: List<TwinConfirmation> = emptyList(),
 )
+
+/** One doctor's confirmation of a fact at one visit. */
+data class TwinConfirmation(val doctorId: Long?, val doctorName: String?, val at: Instant, val appointmentId: Long?)
 
 enum class TwinRegionStatus { ATTENTION, INFO, NONE }
 
@@ -85,6 +93,34 @@ object PatientTwinRules {
 
     fun alwaysRelevant(entries: List<TwinEntry>): List<TwinEntry> =
         entries.filter { it.kind == TwinEntryKind.FACT && it.type in ALWAYS_RELEVANT_TYPES }
+
+    /**
+     * An allergy or a regular medicine that several visits confirmed is one fact, not one per visit: confirmed facts
+     * of the same type and wording become the oldest of them, with every confirmation listed oldest first in
+     * [TwinEntry.confirmedBy]. The order of [entries] is kept. Wording is compared by [wordingKey]; two wordings of the
+     * same allergy stay two entries (the fact extraction is told to reuse the record's wording, so they should not
+     * arise). Other fact types are events of their visit (a symptom, a therapy) and are never merged.
+     */
+    fun mergeRepeated(entries: List<TwinEntry>): List<TwinEntry> {
+        val repeated = entries
+            .filter { it.kind == TwinEntryKind.FACT && it.type in ALWAYS_RELEVANT_TYPES && wordingKey(it.title).isNotEmpty() }
+            .groupBy { it.type to wordingKey(it.title) }
+            .values
+            .filter { it.size > 1 }
+            .map { same -> same.sortedBy { it.at } }
+        if (repeated.isEmpty()) return entries
+        val merged = repeated.associate { oldestFirst ->
+            oldestFirst.first().key to oldestFirst.first().copy(
+                confirmedBy = oldestFirst.map { TwinConfirmation(it.doctorId, it.doctorName, it.at, it.appointmentId) },
+            )
+        }
+        val absorbed = repeated.flatMap { it.drop(1) }.map { it.key }.toSet()
+        return entries.filter { it.key !in absorbed }.map { merged[it.key] ?: it }
+    }
+
+    /** A fact's wording without letter case, punctuation and extra spaces: "Penicillin allergy." and "penicillin  allergy". */
+    fun wordingKey(text: String): String =
+        text.lowercase().map { if (it.isLetterOrDigit()) it else ' ' }.joinToString("").split(' ').filter { it.isNotEmpty() }.joinToString(" ")
 
     /** One row per name in [regionNames], in that order. Facts to confirm come before a planned visit. */
     fun regions(regionNames: List<String>, entries: List<TwinEntry>, now: Instant): List<TwinRegion> {

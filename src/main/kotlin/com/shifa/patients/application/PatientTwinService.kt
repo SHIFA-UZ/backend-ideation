@@ -40,12 +40,14 @@ class PatientTwinService(
         val drafts = facts.findDraftsOfDoctor(patientId, viewerDoctorId)
         val names = doctorNames((committed + drafts).map { it.doctorId }.toSet())
 
-        val factEntries = committed.map { factEntry(it, TwinEntryKind.FACT, names) }
+        // An allergy or a regular medicine confirmed at several visits is one entry with its confirmations.
+        val everyFact = committed.map { factEntry(it, TwinEntryKind.FACT, names) }
+        val factEntries = PatientTwinRules.mergeRepeated(everyFact)
         val draftEntries = drafts.map { factEntry(it, TwinEntryKind.DRAFT_FACT, names) }
         val documentEntries = documents.listDocumentsWithAccess(patientId, viewerDoctorId).mapNotNull { documentEntry(it) }
         val plannedEntries = appointments.findByPatientId(patientId)
             .filter { it.status in PLANNED && it.startAt.isAfter(now) }
-            .map { plannedEntry(it, factEntries) }
+            .map { plannedEntry(it, everyFact) }
 
         val entries = (factEntries + draftEntries + documentEntries + plannedEntries).sortedByDescending { it.at }
         return PatientTwin(

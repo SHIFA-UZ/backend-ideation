@@ -50,4 +50,37 @@ class VisitFactRulesTest {
         assertFalse(VisitFactRules.hasSoapHeadings("The plan: rest"))
         assertFalse(VisitFactRules.hasSoapHeadings(null))
     }
+
+    private fun fact(type: PatientVisitFact.FactType, text: String, committed: String) = PatientVisitFact(
+        doctorId = 1,
+        patientId = 2,
+        factType = type,
+        text = text,
+        status = PatientVisitFact.Status.COMMITTED,
+        committedAt = Instant.parse(committed),
+    )
+
+    @Test
+    fun `the record's allergies and regular medicines are listed once each, the newest first`() {
+        val known = VisitFactRules.knownStandingFacts(
+            listOf(
+                fact(PatientVisitFact.FactType.ALLERGY, "Penitsillinga allergiya", "2026-11-01T10:00:00Z"),
+                fact(PatientVisitFact.FactType.ALLERGY, " penitsillinga allergiya ", "2026-12-01T10:00:00Z"),
+                fact(PatientVisitFact.FactType.CURRENT_MEDICATION, "Enalapril 10 mg", "2026-12-05T10:00:00Z"),
+                fact(PatientVisitFact.FactType.DIAGNOSIS, "Gipertoniya", "2026-12-06T10:00:00Z"),
+                fact(PatientVisitFact.FactType.ALLERGY, "  ", "2026-12-07T10:00:00Z"),
+            ),
+        )
+
+        assertEquals(listOf("CURRENT_MEDICATION: Enalapril 10 mg", "ALLERGY: penitsillinga allergiya"), known)
+    }
+
+    @Test
+    fun `the extraction is told the record's wording only when there is one`() {
+        assertEquals("", VisitFactRules.knownFactsPrompt(emptyList()))
+
+        val prompt = VisitFactRules.knownFactsPrompt(listOf("ALLERGY: Penitsillinga allergiya", "CURRENT_MEDICATION: Enalapril 10 mg"))
+        assertTrue(prompt.contains("- ALLERGY: Penitsillinga allergiya\n- CURRENT_MEDICATION: Enalapril 10 mg\n"))
+        assertTrue(prompt.contains("Never output an item from this list that was not spoken"))
+    }
 }

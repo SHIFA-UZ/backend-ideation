@@ -17,10 +17,53 @@ class PatientTwinRulesTest {
         at: Instant = now.minus(Duration.ofDays(1)),
         type: String? = "DIAGNOSIS",
         doctorId: Long? = 1,
+        title: String = "t",
     ) = TwinEntry(
-        key = "${kind.name.lowercase()}-$id", kind = kind, region = region, type = type, title = "t", quote = null,
-        tooth = null, at = at, doctorId = doctorId, doctorName = null, appointmentId = null, documentId = null,
+        key = "${kind.name.lowercase()}-$id", kind = kind, region = region, type = type, title = title, quote = null,
+        tooth = null, at = at, doctorId = doctorId, doctorName = null, appointmentId = id * 10, documentId = null,
     )
+
+    private fun allergy(id: Long, doctorId: Long, daysAgo: Long, title: String = "Penitsillinga allergiya") =
+        entry(id, TwinEntryKind.FACT, "GENERAL", now.minus(Duration.ofDays(daysAgo)), "ALLERGY", doctorId, title)
+
+    @Test
+    fun `an allergy two doctors confirmed is one entry, the oldest, with both confirmations`() {
+        val newest = allergy(3, doctorId = 9, daysAgo = 1, title = " penitsillinga  Allergiya. ")
+        val oldest = allergy(1, doctorId = 4, daysAgo = 30)
+        val other = entry(2, TwinEntryKind.FACT, "LUNGS")
+
+        val merged = PatientTwinRules.mergeRepeated(listOf(newest, other, oldest))
+
+        assertEquals(listOf("fact-2", "fact-1"), merged.map { it.key })
+        val one = merged.last()
+        assertEquals("Penitsillinga allergiya", one.title)
+        assertEquals(oldest.at, one.at)
+        assertEquals(listOf(4L, 9L), one.confirmedBy.map { it.doctorId })
+        assertEquals(listOf(10L, 30L), one.confirmedBy.map { it.appointmentId })
+        assertEquals(emptyList<TwinConfirmation>(), merged.first().confirmedBy)
+        assertEquals(1, PatientTwinRules.alwaysRelevant(merged).size)
+        assertEquals(1, PatientTwinRules.regions(regionNames, merged, now).first { it.region == "GENERAL" }.factCount)
+    }
+
+    @Test
+    fun `another wording, another type, a draft and a visit's own facts stay apart`() {
+        val entries = listOf(
+            allergy(1, doctorId = 4, daysAgo = 30),
+            allergy(2, doctorId = 9, daysAgo = 1, title = "Penitsillin allergiyasi"),
+            entry(3, TwinEntryKind.FACT, "GENERAL", type = "CURRENT_MEDICATION", title = "Penitsillinga allergiya"),
+            entry(4, TwinEntryKind.DRAFT_FACT, "GENERAL", type = "ALLERGY", title = "Penitsillinga allergiya"),
+            entry(5, TwinEntryKind.FACT, "LUNGS", type = "SYMPTOM", title = "Yo'tal"),
+            entry(6, TwinEntryKind.FACT, "LUNGS", type = "SYMPTOM", title = "Yo'tal"),
+        )
+
+        assertEquals(entries, PatientTwinRules.mergeRepeated(entries))
+    }
+
+    @Test
+    fun `wording is compared without letter case, punctuation and extra spaces`() {
+        assertEquals("enalapril 10 mg", PatientTwinRules.wordingKey("  Enalapril, 10 mg. "))
+        assertEquals("", PatientTwinRules.wordingKey(" ... "))
+    }
 
     @Test
     fun `a region with confirmed facts holds information and one without holds none`() {

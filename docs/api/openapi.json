@@ -11851,6 +11851,37 @@
         ],
         "type": "object"
       },
+      "TwinConfirmationDto": {
+        "properties": {
+          "appointmentId": {
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "at": {
+            "type": "string"
+          },
+          "doctorId": {
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "doctorName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "at"
+        ],
+        "type": "object"
+      },
       "TwinEntryDto": {
         "properties": {
           "appointmentId": {
@@ -11862,6 +11893,12 @@
           },
           "at": {
             "type": "string"
+          },
+          "confirmedBy": {
+            "items": {
+              "$ref": "#/components/schemas/TwinConfirmationDto"
+            },
+            "type": "array"
           },
           "doctorId": {
             "format": "int64",
@@ -11923,6 +11960,7 @@
         },
         "required": [
           "at",
+          "confirmedBy",
           "key",
           "kind",
           "region",
