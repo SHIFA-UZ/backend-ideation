@@ -83,7 +83,11 @@ class VisitFactService(
         factRepository.findByAppointmentIdAndStatus(appointmentId, PatientVisitFact.Status.DROPPED)
             .forEach { factRepository.delete(it) }
 
-        val result = extractionService.extract(transcript, language)
+        // What the record already holds, so a fact confirmed again is written in the same words (one entry in the twin).
+        val known = VisitFactRules.knownStandingFacts(
+            factRepository.findByPatientIdAndStatusOrderByCreatedAtDesc(patientId, PatientVisitFact.Status.COMMITTED),
+        )
+        val result = extractionService.extract(transcript, language, known)
         val saved = mutableListOf<PatientVisitFact>()
         for (item in result.kept) {
             saved += factRepository.save(

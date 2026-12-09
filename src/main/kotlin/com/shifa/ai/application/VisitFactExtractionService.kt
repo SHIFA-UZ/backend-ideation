@@ -10,6 +10,7 @@ import com.shifa.appointments.domain.BodyRegion
 import com.shifa.appointments.domain.BodySide
 import com.shifa.appointments.domain.BodyView
 import com.shifa.appointments.domain.PatientVisitFact
+import com.shifa.appointments.domain.VisitFactRules
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -73,13 +74,21 @@ class VisitFactExtractionService(
         val dropped: List<ExtractedFact>,
     )
 
-    fun extract(transcript: String, language: OutputLanguage = OutputLanguage.UZ): ExtractionResult {
+    /**
+     * [known]: the allergies and regular medicines already confirmed for this patient, as "TYPE: wording" lines
+     * (`VisitFactRules.knownStandingFacts`). A fact spoken again is then written in the record's wording.
+     */
+    fun extract(
+        transcript: String,
+        language: OutputLanguage = OutputLanguage.UZ,
+        known: List<String> = emptyList(),
+    ): ExtractionResult {
         val spoken = TranscriptPromptLeakStripper.strip(transcript)
         if (spoken.isBlank() || spoken == "(No speech detected)") {
             return ExtractionResult(emptyList(), emptyList())
         }
 
-        val candidates = runExtraction(spoken, language)
+        val candidates = runExtraction(spoken, language, known)
         val reflected = reflect(spoken, candidates, language)
         return ExtractionResult(
             kept = reflected.filter { it.reflectionKept },
@@ -87,7 +96,7 @@ class VisitFactExtractionService(
         )
     }
 
-    private fun runExtraction(transcript: String, language: OutputLanguage): List<ExtractedFact> {
+    private fun runExtraction(transcript: String, language: OutputLanguage, known: List<String>): List<ExtractedFact> {
         val langLine = when (language) {
             OutputLanguage.EN -> "Write text fields in English."
             OutputLanguage.RU -> "Write text fields in Russian."
@@ -146,7 +155,7 @@ Rules:
 - Prefer fewer accurate items over many weak ones.
 """.trimIndent()
 
-        val raw = completeJson(system, "Transcript:\n\n$transcript", language)
+        val raw = completeJson(system + VisitFactRules.knownFactsPrompt(known), "Transcript:\n\n$transcript", language)
         return parseItems(raw)
     }
 

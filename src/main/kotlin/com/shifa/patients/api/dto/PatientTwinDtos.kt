@@ -29,6 +29,15 @@ data class TwinEntryDto(
     val documentId: Long?,
     /** LEFT, RIGHT or BOTH, when the fact names a side of the body. */
     val side: String?,
+    /** Every visit that confirmed this fact, oldest first, when more than one did; empty otherwise. */
+    val confirmedBy: List<TwinConfirmationDto>,
+)
+
+data class TwinConfirmationDto(
+    val doctorId: Long?,
+    val doctorName: String?,
+    val at: String,
+    val appointmentId: Long?,
 )
 
 data class TwinRegionDto(
@@ -66,6 +75,7 @@ fun TwinEntry.toDto() = TwinEntryDto(
     appointmentId = appointmentId,
     documentId = documentId,
     side = side,
+    confirmedBy = confirmedBy.map { TwinConfirmationDto(it.doctorId, it.doctorName, it.at.toString(), it.appointmentId) },
 )
 
 fun TwinRegion.toDto() = TwinRegionDto(
