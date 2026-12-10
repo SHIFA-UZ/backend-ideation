@@ -14,9 +14,10 @@ object WalkInVisitRules {
     private val OPEN = setOf(Appointment.Status.IN_PROGRESS, Appointment.Status.CONFIRMED, Appointment.Status.REQUESTED)
 
     /**
-     * Today's visit in person, in the practice's zone, that the recording belongs to: the one in progress, else the
-     * one whose start is closest to [now]. A visit that already has a recording is passed over, so a second
-     * recording on the same day gets a visit of its own. Null when there is none.
+     * The visit in person, on the day of [now] in the practice's zone, that the recording belongs to: the one in
+     * progress, else the one whose start is closest to [now]. [now] is the moment the recording was made, which is
+     * earlier than the present for a recording the doctor files later. A visit that already has a recording is passed
+     * over, so a second recording on the same day gets a visit of its own. Null when there is none.
      */
     fun todaysVisit(
         candidates: List<Appointment>,

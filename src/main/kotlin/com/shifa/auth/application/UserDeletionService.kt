@@ -43,6 +43,7 @@ class UserDeletionService(
     private val doctorSettingsRepository: com.shifa.doctors.application.DoctorSettingsDoor,
     private val doctorBillingService: com.shifa.payments.application.DoctorBillingService,
     private val userManagementService: UserManagementService,
+    private val visitRecordings: com.shifa.ai.application.VisitRecordingService,
 ) {
     private val log = LoggerFactory.getLogger(UserDeletionService::class.java)
 
@@ -92,6 +93,8 @@ class UserDeletionService(
             }
             consultationNoteRepository.findByDoctorId(doctorId).let { consultationNoteRepository.deleteAll(it) }
             aiDraftNoteRepository.findByDoctorId(doctorId).let { aiDraftNoteRepository.deleteAll(it) }
+            // Visit recordings without notes go with the profile (foreign key); their audio in the storage does not.
+            visitRecordings.removeAudioOf(doctorId)
             documentAccessService.deleteAccessDataForDoctor(doctorId)
             doctorSettingsRepository.findByDoctorId(doctorId).ifPresent { doctorSettingsRepository.delete(it) }
             doctorBillingService.deleteForDoctor(doctorId)
