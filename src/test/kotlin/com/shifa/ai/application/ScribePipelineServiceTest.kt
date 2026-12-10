@@ -36,6 +36,7 @@ class ScribePipelineServiceTest {
     private val visitSummaries = mock(PatientVisitAiSummaryService::class.java)
     private val visitFacts = mock(VisitFactService::class.java)
     private val visitTranscripts = mock(VisitTranscriptService::class.java)
+    private val visitRecordings = mock(VisitRecordingService::class.java)
 
     private val service = ScribePipelineService(
         recordings,
@@ -50,6 +51,7 @@ class ScribePipelineServiceTest {
         visitSummaries,
         visitFacts,
         visitTranscripts,
+        visitRecordings,
     )
 
     @Test

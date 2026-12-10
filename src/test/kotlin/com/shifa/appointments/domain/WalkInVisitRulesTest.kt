@@ -60,6 +60,19 @@ class WalkInVisitRulesTest {
     }
 
     @Test
+    fun `a recording filed later goes to the visit of the day it was made`() {
+        // Recorded yesterday at 14:00, filed today: yesterday's visit is its visit, today's is not.
+        val recordedAt = now.minus(Duration.ofDays(1))
+        val visits = listOf(
+            visit(1, Appointment.Status.CONFIRMED, Duration.ofMinutes(30)),
+            visit(2, Appointment.Status.CONFIRMED, Duration.ofDays(-1).plusMinutes(20)),
+        )
+
+        assertEquals(2L, WalkInVisitRules.todaysVisit(visits, recordedAt, zone) { false }?.id)
+        assertEquals(1L, WalkInVisitRules.todaysVisit(visits, now, zone) { false }?.id)
+    }
+
+    @Test
     fun `a visit that already has a recording is passed over`() {
         val result = pick(
             visit(1, Appointment.Status.IN_PROGRESS, Duration.ofMinutes(-10)),
