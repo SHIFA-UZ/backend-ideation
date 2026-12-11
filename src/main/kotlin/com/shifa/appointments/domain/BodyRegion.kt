@@ -42,6 +42,9 @@ enum class BodyRegion(val view: BodyView?) {
     ENDOCRINE(BodyView.ORGANS),
     REPRODUCTIVE(BodyView.ORGANS),
 
+    /** The breast (mammary gland), of women and of men. */
+    BREAST(BodyView.ORGANS),
+
     /** Bones and joints in general or in several places (osteoporosis). */
     BONES_JOINTS(BodyView.SKELETON),
     SKULL(BodyView.SKELETON),

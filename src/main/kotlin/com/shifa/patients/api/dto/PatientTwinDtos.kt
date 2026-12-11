@@ -10,6 +10,8 @@ data class PatientTwinDto(
     val alwaysRelevant: List<TwinEntryDto>,
     val regions: List<TwinRegionDto>,
     val entries: List<TwinEntryDto>,
+    /** FEMALE or MALE: the body to draw; null when the patient's record says neither. */
+    val figure: String?,
 )
 
 data class TwinEntryDto(
@@ -59,6 +61,7 @@ fun PatientTwin.toDto() = PatientTwinDto(
     alwaysRelevant = alwaysRelevant.map { it.toDto() },
     regions = regions.map { it.toDto() },
     entries = entries.map { it.toDto() },
+    figure = figure?.name,
 )
 
 fun TwinEntry.toDto() = TwinEntryDto(

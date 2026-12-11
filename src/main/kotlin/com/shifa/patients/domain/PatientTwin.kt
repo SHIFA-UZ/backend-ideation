@@ -10,7 +10,12 @@ data class PatientTwin(
     val regions: List<TwinRegion>,
     /** Everything known about the patient, newest first; planned visits lie in the future. */
     val entries: List<TwinEntry>,
+    /** The body to draw: FEMALE or MALE from the patient's record, null when it says neither. */
+    val figure: TwinFigure? = null,
 )
+
+/** Which body the twin's figure shows. */
+enum class TwinFigure { FEMALE, MALE }
 
 enum class TwinEntryKind {
     /** A fact a doctor confirmed. */
@@ -90,6 +95,17 @@ object PatientTwinRules {
     val ALWAYS_RELEVANT_TYPES = setOf("ALLERGY", "CURRENT_MEDICATION")
 
     private val RECORDED = setOf(TwinEntryKind.FACT, TwinEntryKind.DOCUMENT)
+
+    private val FEMALE_WORDS = setOf("female", "f")
+    private val MALE_WORDS = setOf("male", "m")
+
+    /** The figure for a patient whose record says [gender] ("Female", "male", "F"…); null for anything else. */
+    fun figureOf(gender: String?): TwinFigure? =
+        when (gender?.trim()?.lowercase()) {
+            in FEMALE_WORDS -> TwinFigure.FEMALE
+            in MALE_WORDS -> TwinFigure.MALE
+            else -> null
+        }
 
     fun alwaysRelevant(entries: List<TwinEntry>): List<TwinEntry> =
         entries.filter { it.kind == TwinEntryKind.FACT && it.type in ALWAYS_RELEVANT_TYPES }
