@@ -135,4 +135,13 @@ class PatientTwinRulesTest {
         assertEquals("HEART_CIRCULATION", PatientTwinRules.regionOfDoctor(8, facts))
         assertEquals("GENERAL", PatientTwinRules.regionOfDoctor(9, facts))
     }
+
+    @Test
+    fun `the figure follows the gender on the patient's record, in any letter case`() {
+        assertEquals(TwinFigure.FEMALE, PatientTwinRules.figureOf("Female"))
+        assertEquals(TwinFigure.FEMALE, PatientTwinRules.figureOf(" f "))
+        assertEquals(TwinFigure.MALE, PatientTwinRules.figureOf("male"))
+        assertEquals(null, PatientTwinRules.figureOf("Other"))
+        assertEquals(null, PatientTwinRules.figureOf(null))
+    }
 }

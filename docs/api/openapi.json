@@ -9284,6 +9284,12 @@
             },
             "type": "array"
           },
+          "figure": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "patientId": {
             "format": "int64",
             "type": "integer"

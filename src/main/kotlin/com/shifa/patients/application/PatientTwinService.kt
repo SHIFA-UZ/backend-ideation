@@ -25,6 +25,7 @@ class PatientTwinService(
     private val appointments: com.shifa.appointments.application.Appointments,
     private val documents: com.shifa.documents.application.PatientDocumentService,
     private val doctors: com.shifa.doctors.application.DoctorProfiles,
+    private val patients: PatientProfiles,
 ) {
     private companion object {
         val PLANNED = setOf(Appointment.Status.REQUESTED, Appointment.Status.CONFIRMED, Appointment.Status.PENDING_PAYMENT)
@@ -56,6 +57,7 @@ class PatientTwinService(
             regions = PatientTwinRules.regions(BodyRegion.entries.map { it.name }, entries, now)
                 .map { it.copy(view = VIEWS[it.region]) },
             entries = entries,
+            figure = PatientTwinRules.figureOf(patients.findById(patientId).map { it.gender }.orElse(null)),
         )
     }
 

@@ -136,7 +136,8 @@ Rules:
 - SYMPTOM: symptoms the patient reported that the doctor acknowledged.
 - bodyRegion: the one place in the body the item is about. Choose the most exact name that fits:
   organs: $ORGAN_NAMES
-    (HEART_CIRCULATION: the heart, blood pressure, the circulation as a whole).
+    (HEART_CIRCULATION: the heart, blood pressure, the circulation as a whole. REPRODUCTIVE: uterus, ovaries, vagina,
+    prostate, testes. BREAST: the breast, in women and men).
   bones and joints: $SKELETON_NAMES
     (TEETH_MOUTH: teeth, gums, jaw. SHOULDER_ARM: collarbone, shoulder, upper arm, elbow, forearm. BONES_JOINTS only
     when it concerns bones or joints in general or in several places, like osteoporosis).

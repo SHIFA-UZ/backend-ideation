@@ -39,6 +39,7 @@ class BodyRegionTest {
         assertTrue(BodyRegion.entries.all { it.name.length <= 32 })
         assertEquals(BodyView.SKELETON, BodyRegion.TEETH_MOUTH.view)
         assertEquals(BodyView.MUSCLES, BodyRegion.parse("muscles upper arm")?.view)
+        assertEquals(BodyView.ORGANS, BodyRegion.parse("breast")?.view)
     }
 
     @Test
