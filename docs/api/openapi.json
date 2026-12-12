@@ -11855,6 +11855,12 @@
               "null"
             ]
           },
+          "steps": {
+            "items": {
+              "$ref": "#/components/schemas/TwinBriefingStepDto"
+            },
+            "type": "array"
+          },
           "tooth": {
             "format": "int32",
             "type": [
@@ -11865,7 +11871,26 @@
         },
         "required": [
           "briefing",
-          "factCount"
+          "factCount",
+          "steps"
+        ],
+        "type": "object"
+      },
+      "TwinBriefingStepDto": {
+        "properties": {
+          "entries": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "entries",
+          "text"
         ],
         "type": "object"
       },

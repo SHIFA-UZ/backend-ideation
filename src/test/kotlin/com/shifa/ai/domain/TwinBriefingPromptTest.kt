@@ -63,4 +63,35 @@ class TwinBriefingPromptTest {
         assertTrue(TwinBriefingPrompt.user(facts, TwinBriefingScope()).startsWith("Scope: the whole patient."))
         assertTrue(TwinBriefingPrompt.system(OutputLanguage.UZ).contains("Uzbek in Latin script"))
     }
+
+    @Test
+    fun `the facts are numbered for the story's steps`() {
+        val user = TwinBriefingPrompt.user(TwinBriefingPrompt.scoped(facts, TwinBriefingScope()), TwinBriefingScope())
+
+        assertTrue(user.contains("1. | 2026-12-01 | DIAGNOSIS | TEETH_MOUTH | Gingivitis"))
+        assertTrue(user.contains("4. | 2026-12-08 | DIAGNOSIS | TEETH_MOUTH | tooth 46 | Caries"))
+        assertTrue(TwinBriefingPrompt.system(OutputLanguage.EN).contains("\"story\""))
+    }
+
+    @Test
+    fun `a step names the entries of its facts, each fact at the first step that tells it`() {
+        val keyed = facts.mapIndexed { i, f -> f.copy(key = "fact-$i") }
+        val told = listOf(
+            " Gingivitis was found first. " to listOf(1, 2),
+            "" to listOf(3),
+            "Then a filling." to listOf(2, 3, 9, 0),
+            "Nothing else is open." to emptyList(),
+        )
+
+        val steps = TwinBriefingPrompt.steps(told, keyed)
+
+        assertEquals(
+            listOf(
+                TwinBriefingStep("Gingivitis was found first.", listOf("fact-0", "fact-1")),
+                TwinBriefingStep("Then a filling.", listOf("fact-2")),
+                TwinBriefingStep("Nothing else is open."),
+            ),
+            steps,
+        )
+    }
 }

@@ -2,6 +2,7 @@ package com.shifa.ai.api
 
 import com.shifa.ai.api.dto.TwinBriefingRequest
 import com.shifa.ai.api.dto.TwinBriefingResponse
+import com.shifa.ai.api.dto.TwinBriefingStepDto
 import com.shifa.ai.application.TwinBriefingService
 import com.shifa.ai.domain.TwinBriefingScope
 import com.shifa.appointments.domain.BodyRegion
@@ -52,6 +53,12 @@ class TwinBriefingController(
         }
         val zone = runCatching { ZoneId.of(doctor.timeZone) }.getOrDefault(DEFAULT_ZONE)
         val briefing = briefings.brief(patientId, doctor.id, zone, TwinBriefingScope(region, request.tooth), request.language)
-        return TwinBriefingResponse(briefing.text, briefing.factCount, region, request.tooth)
+        return TwinBriefingResponse(
+            briefing.text,
+            briefing.factCount,
+            region,
+            request.tooth,
+            briefing.steps.map { TwinBriefingStepDto(it.text, it.entries) },
+        )
     }
 }
