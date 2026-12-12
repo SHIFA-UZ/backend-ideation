@@ -11811,6 +11811,24 @@
         ],
         "type": "object"
       },
+      "TwinAnswerResponse": {
+        "properties": {
+          "answer": {
+            "type": "string"
+          },
+          "entries": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "answer",
+          "entries"
+        ],
+        "type": "object"
+      },
       "TwinBriefingRequest": {
         "properties": {
           "language": {
@@ -12008,6 +12026,56 @@
           "kind",
           "region",
           "title"
+        ],
+        "type": "object"
+      },
+      "TwinQuestionRequest": {
+        "properties": {
+          "earlier": {
+            "items": {
+              "$ref": "#/components/schemas/TwinQuestionTurn"
+            },
+            "maxItems": 20,
+            "minItems": 0,
+            "type": "array"
+          },
+          "language": {
+            "enum": [
+              "EN",
+              "RU",
+              "UZ"
+            ],
+            "type": "string"
+          },
+          "question": {
+            "maxLength": 500,
+            "minLength": 0,
+            "type": "string"
+          }
+        },
+        "required": [
+          "earlier",
+          "language",
+          "question"
+        ],
+        "type": "object"
+      },
+      "TwinQuestionTurn": {
+        "properties": {
+          "answer": {
+            "maxLength": 2000,
+            "minLength": 0,
+            "type": "string"
+          },
+          "question": {
+            "maxLength": 2000,
+            "minLength": 0,
+            "type": "string"
+          }
+        },
+        "required": [
+          "answer",
+          "question"
         ],
         "type": "object"
       },
@@ -15753,6 +15821,47 @@
               "*/*": {
                 "schema": {
                   "$ref": "#/components/schemas/TwinBriefingResponse"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "twin-briefing-controller"
+        ]
+      }
+    },
+    "/api/ai/twin-briefing/{patientId}/ask": {
+      "post": {
+        "operationId": "ask",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "patientId",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TwinQuestionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/TwinAnswerResponse"
                 }
               }
             },

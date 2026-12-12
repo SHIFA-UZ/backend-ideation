@@ -14,6 +14,8 @@ import org.springframework.transaction.annotation.Transactional
 @Suppress("FunctionNaming", "FunctionParameterNaming", "MaxLineLength", "TooManyFunctions")
 class PatientVisitFacts(private val repo: PatientVisitFactRepository) {
     fun findByAppointmentIdAndStatus(appointmentId: Long, status: PatientVisitFact.Status): List<PatientVisitFact> = repo.findByAppointmentIdAndStatus(appointmentId, status)
+    @Transactional
+    fun save(entity: PatientVisitFact): PatientVisitFact = repo.save(entity)
     fun findCommittedTimeline(doctorId: Long, patientId: Long): List<PatientVisitFact> = repo.findCommittedTimeline(doctorId, patientId)
 
     /** The confirmed facts of a patient from every doctor, newest first. */

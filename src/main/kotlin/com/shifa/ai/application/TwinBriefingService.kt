@@ -10,6 +10,7 @@ import com.shifa.ai.domain.TwinBriefingScope
 import com.shifa.ai.domain.TwinBriefingStep
 import com.shifa.patients.application.PatientTwinService
 import com.shifa.patients.domain.TwinEntryKind
+import java.time.LocalDate
 import java.time.ZoneId
 import org.slf4j.LoggerFactory
 import org.springframework.http.HttpStatus
@@ -29,11 +30,14 @@ class TwinBriefingService(
 ) {
     private companion object {
         // Room for the story's JSON (steps and fact numbers) around three to six spoken steps.
-        const val MAX_TOKENS = 900
+        const val MAX_TOKENS = 1200
         const val TEMPERATURE = 0.2
     }
 
     data class Briefing(val text: String, val factCount: Int, val steps: List<TwinBriefingStep> = emptyList())
+
+    /** An answer to a doctor's question, and the twin entries (their keys) it rests on. */
+    data class Answer(val text: String, val entries: List<String> = emptyList())
 
     private val log = LoggerFactory.getLogger(javaClass)
     private val mapper = jacksonObjectMapper()
@@ -45,10 +49,44 @@ class TwinBriefingService(
         scope: TwinBriefingScope,
         language: OutputLanguage,
     ): Briefing {
-        val facts = TwinBriefingPrompt.scoped(confirmedFacts(patientId, doctorId, zone), scope)
+        val today = LocalDate.now(zone)
+        val facts = TwinBriefingPrompt.scoped(confirmedFacts(patientId, doctorId, zone), scope, today)
         if (facts.isEmpty()) throw ResponseStatusException(HttpStatus.BAD_REQUEST, "Nothing is confirmed there yet")
-        val steps = ask(doctorId, language, TwinBriefingPrompt.user(facts, scope), facts)
+        val steps = ask(doctorId, language, TwinBriefingPrompt.user(facts, scope, today), facts)
         return Briefing(steps.joinToString(" ") { it.text }, facts.size, steps)
+    }
+
+    /**
+     * Answers [question] from the whole patient's confirmed facts (whatever the briefing was about: the doctor may
+     * ask beyond it), with the [earlier] questions and answers of the same briefing for a follow-up.
+     */
+    fun answer(
+        patientId: Long,
+        doctorId: Long,
+        zone: ZoneId,
+        language: OutputLanguage,
+        question: String,
+        earlier: List<Pair<String, String>>,
+    ): Answer {
+        val today = LocalDate.now(zone)
+        val facts = TwinBriefingPrompt.scoped(confirmedFacts(patientId, doctorId, zone), TwinBriefingScope(), today)
+        if (facts.isEmpty()) throw ResponseStatusException(HttpStatus.BAD_REQUEST, "Nothing is confirmed there yet")
+        val content = complete(
+            doctorId,
+            language,
+            TwinBriefingPrompt.askSystem(language),
+            TwinBriefingPrompt.askUser(facts, question, earlier, today),
+        )
+        return content?.let { answered(it, facts) }
+            ?: throw ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "The question could not be answered")
+    }
+
+    /** The answer out of the model's JSON; null when it is not usable (never the raw answer). */
+    internal fun answered(content: String, facts: List<TwinBriefingFact>): Answer? {
+        val root = runCatching { mapper.readTree(content) }.getOrNull() ?: return null
+        val text = root.path("answer").asText("").trim().takeIf { it.isNotEmpty() } ?: return null
+        val numbers = root.path("facts").mapNotNull { n -> n.takeIf { it.isInt }?.asInt() }
+        return Answer(text, TwinBriefingPrompt.sources(numbers, facts))
     }
 
     private fun confirmedFacts(patientId: Long, doctorId: Long, zone: ZoneId): List<TwinBriefingFact> =
@@ -72,12 +110,17 @@ class TwinBriefingService(
         language: OutputLanguage,
         user: String,
         facts: List<TwinBriefingFact>,
-    ): List<TwinBriefingStep> {
-        val content = try {
+    ): List<TwinBriefingStep> =
+        complete(doctorId, language, TwinBriefingPrompt.system(language), user)?.let { story(it, facts) }
+            ?: throw ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "The briefing could not be written")
+
+    // The model's JSON answer; null when no provider gave one.
+    private fun complete(doctorId: Long, language: OutputLanguage, system: String, user: String): String? =
+        try {
             llm.complete(
                 LlmRequest(
                     messages = listOf(
-                        mapOf("role" to "system", "content" to TwinBriefingPrompt.system(language)),
+                        mapOf("role" to "system", "content" to system),
                         mapOf("role" to "user", "content" to user),
                     ),
                     temperature = TEMPERATURE,
@@ -91,9 +134,6 @@ class TwinBriefingService(
             log.warn("twin_briefing_unavailable attempts={}", e.attempts.joinToString(",") { "${it.first}:${it.second}" })
             null
         }
-        return content?.let { story(it, facts) }
-            ?: throw ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "The briefing could not be written")
-    }
 
     /**
      * The story out of the model's JSON; null when the answer is not usable (never the raw answer). An answer in the
