@@ -17,4 +17,11 @@ data class TwinBriefingResponse(
     val factCount: Int,
     val region: String?,
     val tooth: Int?,
+    /** The same briefing as the steps it is told in, each with the twin entries (their keys) it is about. */
+    val steps: List<TwinBriefingStepDto> = emptyList(),
+)
+
+data class TwinBriefingStepDto(
+    val text: String,
+    val entries: List<String>,
 )
