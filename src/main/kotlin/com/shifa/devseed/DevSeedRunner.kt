@@ -49,7 +49,8 @@ import org.springframework.transaction.annotation.Transactional
  * +99890000010N), all with password [PASSWORD]. Patients 4 and 5 are doctor-created profiles without a login.
  *
  * The patient twin's demo accounts (twelve specialists, seed doctors 4 to 15, and the demo patient, seed patient 6)
- * are [TwinDemoSeeder]; they are added to an environment that was seeded before they existed.
+ * are [TwinDemoSeeder]; they are added to an environment that was seeded before they existed. The synthetic patient
+ * with ten years of history (seed patient 7) is [TwinLongHistorySeeder], added the same way.
  *
  * Admins: one per address in `app.dev-seed-admin-emails` (comma-separated), because admin sign-in needs the e-mail
  * second factor (POST /api/auth/admin/request-login-otp), so each must be a real mailbox. Same password. Seeded even
@@ -79,6 +80,7 @@ class DevSeedRunner(
     private val adminProfiles: com.shifa.admin.application.AdminProfiles,
     private val environment: Environment,
     private val twinDemo: TwinDemoSeeder,
+    private val longHistory: TwinLongHistorySeeder,
     @org.springframework.beans.factory.annotation.Value("\${app.dev-seed-admin-emails:}") private val adminEmails: String,
 ) : ApplicationRunner {
     private val log = LoggerFactory.getLogger(DevSeedRunner::class.java)
@@ -94,7 +96,7 @@ class DevSeedRunner(
         seedAdmins(hash)
         if (users.findByEmail(doctorEmail(1)).isPresent) {
             ensureValidityPeriods()
-            twinDemo.seed(hash)
+            seedTwin(hash)
             log.info("Dev seed already present, nothing to do")
             return
         }
@@ -213,7 +215,13 @@ class DevSeedRunner(
             seedNotification(type, title, patient = patient1, appointmentId = seededAppointments[0].id, taskId = bloodPressure.id)
         }
         log.warn("Dev seed done: 3 doctors, 1 staff, 5 patients, ${statusPlan.size + 2} appointments, 2 documents, 2 tasks, ${Notification.Type.entries.size * 2} notifications")
+        seedTwin(hash)
+    }
+
+    // The twin demo's accounts, then the long-history patient, who needs its specialists.
+    private fun seedTwin(hash: String) {
         twinDemo.seed(hash)
+        longHistory.seed(hash)
     }
 
     private fun seedNotification(
