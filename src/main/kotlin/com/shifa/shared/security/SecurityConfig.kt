@@ -149,6 +149,8 @@ class SecurityConfig(
                 it.requestMatchers("/api/ai/memories", "/api/ai/memories/**").hasRole("DOCTOR")
                 // The doctor's own Intelligence chats, their ratings and the training consent (the patient's are under /api/patients/me).
                 it.requestMatchers("/api/ai/chats", "/api/ai/chats/**", "/api/ai/chat-messages/**", "/api/ai/training-consent").hasRole("DOCTOR")
+                // The briefing trial is read and scored by doctors (its results are under /api/admin).
+                it.requestMatchers("/api/ai/briefing-trial/**").hasRole("DOCTOR")
                 // Shared (authenticated): notifications, AI, video
                 it.requestMatchers("/api/notifications/**", "/api/ai/**", "/api/video/**").authenticated()
                 // Address lookups for the apps (any signed-in account; rate-limited in GeocodingService)

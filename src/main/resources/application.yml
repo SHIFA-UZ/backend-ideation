@@ -257,6 +257,21 @@ ai:
       timeout-ms: 45000
       daily-token-budget: 0
       monthly-token-budget: 0
+    # Google's open medical model on a server Shifa runs itself (vLLM or Ollama, both speak this API). No route
+    # names it: it answers only where a feature asks for it by name (the briefing trial). Not eligible until its
+    # server's address and key are set. The address is a variable like the key: a rented GPU's address changes with
+    # every server, and one without a login of its own must not be readable in the repository.
+    medgemma:
+      enabled: true
+      base-url: ${MEDGEMMA_BASE_URL:}
+      api-key: ${MEDGEMMA_API_KEY:}
+      chat-model: medgemma2:26b
+      # A long history on one GPU takes longer than a cloud model.
+      timeout-ms: 180000
+      max-output-tokens: 4096
+      tool-calling: false
+      daily-token-budget: 0
+      monthly-token-budget: 0
   # Ordered provider ids. Ineligible ids (no key / disabled) are skipped automatically.
   routes:
     uz:
@@ -271,6 +286,11 @@ ai:
       default:
         - gemini
         - openai
+  # The briefing trial: the same synthetic patient briefed by each of these, scored blind by doctors.
+  briefing-trial:
+    providers:
+      - gemini
+      - medgemma
   memory:
     enabled: true
     extraction-provider: gemini

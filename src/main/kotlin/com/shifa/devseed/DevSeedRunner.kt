@@ -81,6 +81,7 @@ class DevSeedRunner(
     private val environment: Environment,
     private val twinDemo: TwinDemoSeeder,
     private val longHistory: TwinLongHistorySeeder,
+    private val briefingTrial: BriefingTrialSeeder,
     @org.springframework.beans.factory.annotation.Value("\${app.dev-seed-admin-emails:}") private val adminEmails: String,
 ) : ApplicationRunner {
     private val log = LoggerFactory.getLogger(DevSeedRunner::class.java)
@@ -222,6 +223,7 @@ class DevSeedRunner(
     private fun seedTwin(hash: String) {
         twinDemo.seed(hash)
         longHistory.seed(hash)
+        briefingTrial.seed(hash)
     }
 
     private fun seedNotification(

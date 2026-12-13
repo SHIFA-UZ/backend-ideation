@@ -16,6 +16,13 @@ class AiRoutingProperties {
     var routes: MutableMap<String, MutableMap<String, MutableList<String>>> = linkedMapOf()
     var memory: Memory = Memory()
     var speech: Speech = Speech()
+    var briefingTrial: BriefingTrial = BriefingTrial()
+
+    /** The briefing trial: the providers whose briefings of the same synthetic patient doctors score blind. */
+    class BriefingTrial {
+        /** Provider ids of `ai.providers`; a provider that is not eligible writes no briefing. */
+        var providers: MutableList<String> = mutableListOf()
+    }
 
     class Routing {
         var enabled: Boolean = true

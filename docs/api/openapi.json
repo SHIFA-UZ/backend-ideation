@@ -1506,6 +1506,297 @@
         ],
         "type": "object"
       },
+      "BriefingTrialBriefingDto": {
+        "properties": {
+          "comment": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "label": {
+            "type": "string"
+          },
+          "score": {
+            "format": "int32",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "label",
+          "text"
+        ],
+        "type": "object"
+      },
+      "BriefingTrialCaseDto": {
+        "properties": {
+          "caseId": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "language": {
+            "enum": [
+              "EN",
+              "RU",
+              "UZ"
+            ],
+            "type": "string"
+          },
+          "patientId": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "patientName": {
+            "type": "string"
+          },
+          "scored": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "written": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "caseId",
+          "language",
+          "patientId",
+          "patientName",
+          "scored",
+          "written"
+        ],
+        "type": "object"
+      },
+      "BriefingTrialFactDto": {
+        "properties": {
+          "date": {
+            "format": "date",
+            "type": "string"
+          },
+          "doctor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "region": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          },
+          "tooth": {
+            "format": "int32",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "type": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "date",
+          "region",
+          "text"
+        ],
+        "type": "object"
+      },
+      "BriefingTrialModelResultDto": {
+        "properties": {
+          "average": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "briefings": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "model": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "provider": {
+            "type": "string"
+          },
+          "scores": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "briefings",
+          "provider",
+          "scores"
+        ],
+        "type": "object"
+      },
+      "BriefingTrialOpenCaseDto": {
+        "properties": {
+          "briefings": {
+            "items": {
+              "$ref": "#/components/schemas/BriefingTrialBriefingDto"
+            },
+            "type": "array"
+          },
+          "case": {
+            "$ref": "#/components/schemas/BriefingTrialCaseDto"
+          },
+          "expected": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "facts": {
+            "items": {
+              "$ref": "#/components/schemas/BriefingTrialFactDto"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "briefings",
+          "case",
+          "expected",
+          "facts"
+        ],
+        "type": "object"
+      },
+      "BriefingTrialResultsDto": {
+        "properties": {
+          "byLanguage": {
+            "additionalProperties": {
+              "items": {
+                "$ref": "#/components/schemas/BriefingTrialModelResultDto"
+              },
+              "type": "array"
+            },
+            "type": "object"
+          },
+          "cases": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "models": {
+            "items": {
+              "$ref": "#/components/schemas/BriefingTrialModelResultDto"
+            },
+            "type": "array"
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/BriefingTrialScoreRowDto"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "byLanguage",
+          "cases",
+          "models",
+          "rows"
+        ],
+        "type": "object"
+      },
+      "BriefingTrialScoreRequest": {
+        "properties": {
+          "comment": {
+            "maxLength": 1000,
+            "minLength": 0,
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "score": {
+            "format": "int32",
+            "maximum": 10,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "score"
+        ],
+        "type": "object"
+      },
+      "BriefingTrialScoreRowDto": {
+        "properties": {
+          "caseId": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "comment": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "doctorId": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "durationMs": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "language": {
+            "enum": [
+              "EN",
+              "RU",
+              "UZ"
+            ],
+            "type": "string"
+          },
+          "model": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "patientId": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "provider": {
+            "type": "string"
+          },
+          "score": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "caseId",
+          "doctorId",
+          "durationMs",
+          "language",
+          "patientId",
+          "provider",
+          "score"
+        ],
+        "type": "object"
+      },
       "CancelAppointmentRequest": {
         "properties": {
           "note": {
@@ -13305,6 +13596,26 @@
         ]
       }
     },
+    "/api/admin/briefing-trial/results": {
+      "get": {
+        "operationId": "results",
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/BriefingTrialResultsDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "briefing-trial-controller"
+        ]
+      }
+    },
     "/api/admin/clinics": {
       "get": {
         "operationId": "listClinics",
@@ -14998,6 +15309,125 @@
         },
         "tags": [
           "admin-controller"
+        ]
+      }
+    },
+    "/api/ai/briefing-trial/briefings/{briefingId}/score": {
+      "put": {
+        "operationId": "score",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "briefingId",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BriefingTrialScoreRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "briefing-trial-controller"
+        ]
+      }
+    },
+    "/api/ai/briefing-trial/cases": {
+      "get": {
+        "operationId": "cases",
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/BriefingTrialCaseDto"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "briefing-trial-controller"
+        ]
+      }
+    },
+    "/api/ai/briefing-trial/cases/{caseId}/open": {
+      "post": {
+        "operationId": "open",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "caseId",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/BriefingTrialOpenCaseDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "briefing-trial-controller"
+        ]
+      }
+    },
+    "/api/ai/briefing-trial/patients/{patientId}/open": {
+      "post": {
+        "operationId": "openForPatient",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "patientId",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/BriefingTrialOpenCaseDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "briefing-trial-controller"
         ]
       }
     },

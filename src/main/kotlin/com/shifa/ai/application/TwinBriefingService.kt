@@ -2,6 +2,7 @@ package com.shifa.ai.application
 
 import com.shifa.ai.domain.LlmPurpose
 import com.shifa.ai.domain.LlmRequest
+import com.shifa.ai.domain.LlmResponse
 import com.shifa.ai.domain.OutputLanguage
 import com.shifa.ai.domain.RequestCategory
 import com.shifa.ai.domain.TwinBriefingFact
@@ -36,6 +37,14 @@ class TwinBriefingService(
 
     data class Briefing(val text: String, val factCount: Int, val steps: List<TwinBriefingStep> = emptyList())
 
+    /** A whole-patient briefing asked of one provider, with the facts it was written from and the model that wrote it. */
+    data class ProviderBriefing(
+        val briefing: Briefing,
+        val facts: List<TwinBriefingFact>,
+        val model: String,
+        val durationMs: Long,
+    )
+
     /** An answer to a doctor's question, and the twin entries (their keys) it rests on. */
     data class Answer(val text: String, val entries: List<String> = emptyList())
 
@@ -55,6 +64,31 @@ class TwinBriefingService(
         val steps = ask(doctorId, language, TwinBriefingPrompt.user(facts, scope, today), facts)
         return Briefing(steps.joinToString(" ") { it.text }, facts.size, steps)
     }
+
+    /**
+     * The whole patient briefed by [provider] alone, with no other provider behind it: the briefing trial compares
+     * models, so an answer must be the asked model's or none. Null when that provider gave no usable answer.
+     */
+    fun briefBy(
+        provider: String,
+        patientId: Long,
+        doctorId: Long,
+        zone: ZoneId,
+        language: OutputLanguage,
+    ): ProviderBriefing? {
+        val today = LocalDate.now(zone)
+        val scope = TwinBriefingScope()
+        val facts = TwinBriefingPrompt.scoped(confirmedFacts(patientId, doctorId, zone), scope, today)
+        if (facts.isEmpty()) throw ResponseStatusException(HttpStatus.BAD_REQUEST, "Nothing is confirmed there yet")
+        val response = respond(doctorId, language, TwinBriefingPrompt.system(language), TwinBriefingPrompt.user(facts, scope, today), provider)
+            ?: return null
+        val steps = story(response.content, facts) ?: return null
+        return ProviderBriefing(Briefing(steps.joinToString(" ") { it.text }, facts.size, steps), facts, response.model, response.durationMs)
+    }
+
+    /** The confirmed facts a whole-patient briefing is written from, as the prompt lists them. */
+    fun briefedFacts(patientId: Long, doctorId: Long, zone: ZoneId): List<TwinBriefingFact> =
+        TwinBriefingPrompt.scoped(confirmedFacts(patientId, doctorId, zone), TwinBriefingScope(), LocalDate.now(zone))
 
     /**
      * Answers [question] from the whole patient's confirmed facts (whatever the briefing was about: the doctor may
@@ -116,6 +150,10 @@ class TwinBriefingService(
 
     // The model's JSON answer; null when no provider gave one.
     private fun complete(doctorId: Long, language: OutputLanguage, system: String, user: String): String? =
+        respond(doctorId, language, system, user, provider = null)?.content
+
+    // The answer of the routed providers, or of [provider] alone when one is named; null when none answered.
+    private fun respond(doctorId: Long, language: OutputLanguage, system: String, user: String, provider: String?): LlmResponse? =
         try {
             llm.complete(
                 LlmRequest(
@@ -127,9 +165,10 @@ class TwinBriefingService(
                     maxTokens = MAX_TOKENS,
                     jsonObject = true,
                 ),
-                LlmTurnContext(doctorId = doctorId, language = language, category = RequestCategory.CLINICAL_DOCUMENTATION),
+                LlmTurnContext(doctorId = doctorId, language = language, category = RequestCategory.CLINICAL_DOCUMENTATION)
+                    .also { it.pinnedProvider = provider },
                 LlmPurpose.TWIN_BRIEFING,
-            ).content
+            )
         } catch (e: LlmUnavailableException) {
             log.warn("twin_briefing_unavailable attempts={}", e.attempts.joinToString(",") { "${it.first}:${it.second}" })
             null
