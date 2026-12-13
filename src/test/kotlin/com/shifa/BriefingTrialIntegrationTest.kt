@@ -79,6 +79,17 @@ class BriefingTrialIntegrationTest {
     }
 
     @Test
+    fun `every trial patient has an appointment with the general practitioner`() {
+        val gp = doctorId(15)
+        trial.cases(gp).forEach { case ->
+            val visits = jdbc.queryForObject(
+                "SELECT count(*) FROM appointments WHERE doctor_id = ? AND patient_id = ?", Long::class.java, gp, case.patientId,
+            )!!
+            assertTrue(visits > 0, "case ${case.caseId} is not the GP's")
+        }
+    }
+
+    @Test
     fun `a trial patient opens by the patient's id as the same case, any other patient is not found`() {
         val case = trial.cases(doctorId(5)).first()
         assertEquals(case.caseId, trial.openForPatient(case.patientId, doctorId(5), zone).summary.caseId)

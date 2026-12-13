@@ -1,5 +1,6 @@
 package com.shifa.devseed
 
+import com.shifa.ai.domain.OutputLanguage
 import com.shifa.ai.application.BriefingTrialStore
 import com.shifa.appointments.domain.Appointment
 import com.shifa.appointments.domain.PatientVisitFact
@@ -53,6 +54,43 @@ class BriefingTrialSeeder(
             added++
         }
         if (added > 0) log.warn("Briefing trial: $added synthetic patients seeded")
+        bookWithGeneralPractitioner(requireNotNull(specialists[BriefingTrialCatalog.GENERAL_PRACTITIONER]), today)
+    }
+
+    /**
+     * Every trial patient is in the general practitioner's patient list, so one login walks through all hundred:
+     * a patient who never saw her gets a check-up booked for the coming weeks (no facts, so no briefing changes).
+     */
+    private fun bookWithGeneralPractitioner(gp: DoctorProfile, today: LocalDate) {
+        var booked = 0
+        trial.cases().forEach { case ->
+            if (appointments.existsByDoctorIdAndPatientId(gp.id, case.patientId)) return@forEach
+            val patient = patients.findById(case.patientId).orElse(null) ?: return@forEach
+            val number = (case.id % CHECK_UP_DAYS).toInt()
+            val start = today.plusDays(CHECK_UP_FROM_DAY + number).atTime(FIRST_HOUR + number % HOURS, 0).atZone(ZONE).toInstant()
+            appointments.save(
+                Appointment(
+                    doctor = gp,
+                    patient = patient,
+                    bookedByUser = gp.user,
+                    startAt = start,
+                    endAt = start.plus(VISIT_MINUTES, ChronoUnit.MINUTES),
+                    location = TwinLongHistorySeeder.CLINIC,
+                    reason = checkUpReason(case.language),
+                    status = Appointment.Status.CONFIRMED,
+                ),
+            )
+            booked++
+        }
+        if (booked > 0) log.warn("Briefing trial: $booked check-ups booked with the general practitioner")
+    }
+
+    private fun checkUpReason(language: OutputLanguage): String = BriefingTrialCatalog.FIRST_VISIT_REASON.let {
+        when (language) {
+            OutputLanguage.RU -> it.ru
+            OutputLanguage.EN -> it.en
+            else -> it.uz
+        }
     }
 
     private fun doctor(number: Int): DoctorProfile? =
@@ -132,6 +170,8 @@ class BriefingTrialSeeder(
         const val HOURS = 8
         const val HALF_HOUR = 30
         const val VISIT_MINUTES = 30L
+        const val CHECK_UP_FROM_DAY = 3L
+        const val CHECK_UP_DAYS = 20L
         val ZONE: ZoneId = ZoneId.of("Asia/Tashkent")
 
         fun email(number: Int): String = "trial.patient%03d@shifa.dev".format(number)
