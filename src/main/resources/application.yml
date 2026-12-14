@@ -269,9 +269,10 @@ ai:
       # A long history on one GPU takes longer than a cloud model.
       timeout-ms: 180000
       max-output-tokens: 4096
-      # MedGemma thinks before it answers and the thinking counts against the limit: measured about 2,000 to 3,200
-      # tokens of thinking on a short briefing, which left the answer empty at the briefing's own 1,200.
-      thinking-tokens: 4096
+      # MedGemma thinks before it answers and the thinking counts against the limit. On a real trial patient it
+      # was still thinking after 5,296 tokens, so no briefing came. Ollama switches it off with "none" (measured: the
+      # same briefing in 406 tokens instead of 2,100 to 2,400).
+      reasoning-effort: none
       tool-calling: false
       daily-token-budget: 0
       monthly-token-budget: 0

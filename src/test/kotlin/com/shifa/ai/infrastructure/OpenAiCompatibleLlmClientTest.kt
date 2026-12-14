@@ -194,4 +194,13 @@ class OpenAiCompatibleLlmClientTest {
         assertEquals(4216, sent.path("max_tokens").asInt())
         assertTrue(sent.get("reasoning_effort") == null)
     }
+
+    @Test
+    fun `a provider's reasoning effort is sent as set`() {
+        server.enqueue(ok("""{"choices":[{"message":{"content":"ok"}}]}"""))
+        client.complete(LlmRequest(messages = emptyList(), maxTokens = 120), provider.copy(id = "medgemma", reasoningEffort = "none"))
+        val sent = mapper.readTree(server.takeRequest().body!!.utf8())
+        assertEquals("none", sent.path("reasoning_effort").asText())
+        assertEquals(120, sent.path("max_tokens").asInt())
+    }
 }
