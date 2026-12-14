@@ -182,4 +182,16 @@ class OpenAiCompatibleLlmClientTest {
         assertEquals(632, sent.path("max_tokens").asInt())
         assertTrue(sent.get("reasoning_effort") != null)
     }
+
+    @Test
+    fun `a thinking provider gets its thinking room on top of the asked tokens`() {
+        server.enqueue(ok("""{"choices":[{"message":{"content":"ok"}}]}"""))
+        client.complete(
+            LlmRequest(messages = emptyList(), maxTokens = 120),
+            provider.copy(id = "medgemma", thinkingTokens = 4096),
+        )
+        val sent = mapper.readTree(server.takeRequest().body!!.utf8())
+        assertEquals(4216, sent.path("max_tokens").asInt())
+        assertTrue(sent.get("reasoning_effort") == null)
+    }
 }

@@ -33,6 +33,7 @@ data class LlmProviderConfig(
     val toolCalling: Boolean = true,
     val parallelToolCalls: Boolean = true,
     val jsonObject: Boolean = true,
+    val thinkingTokens: Int = 0,
 ) {
     override fun toString(): String = "LlmProviderConfig(id=$id, model=$chatModel, baseUrl=$baseUrl)"
 }
@@ -68,7 +69,8 @@ class OpenAiCompatibleLlmClient(
             "max_tokens" to if (gemini) {
                 (asked + 512).coerceAtMost(maxOf(provider.maxOutputTokens, asked + 512))
             } else {
-                asked
+                // A model that thinks before it answers spends the limit on thinking first: give that its own room.
+                asked + provider.thinkingTokens
             },
             "messages" to request.messages,
         )
