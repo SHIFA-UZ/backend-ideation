@@ -71,6 +71,7 @@ class LlmProviderRegistry(
                 parallelToolCalls = p.parallelToolCalls,
                 jsonObject = p.jsonObject,
                 thinkingTokens = p.thinkingTokens.coerceAtLeast(0),
+                reasoningEffort = p.reasoningEffort.trim(),
             )
             log.info("llm_provider id={} model={} baseUrl={} eligible", id, p.chatModel, p.baseUrl)
         }

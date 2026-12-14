@@ -34,6 +34,7 @@ data class LlmProviderConfig(
     val parallelToolCalls: Boolean = true,
     val jsonObject: Boolean = true,
     val thinkingTokens: Int = 0,
+    val reasoningEffort: String = "",
 ) {
     override fun toString(): String = "LlmProviderConfig(id=$id, model=$chatModel, baseUrl=$baseUrl)"
 }
@@ -76,6 +77,8 @@ class OpenAiCompatibleLlmClient(
         )
         if (gemini) {
             body["reasoning_effort"] = "low"
+        } else if (provider.reasoningEffort.isNotEmpty()) {
+            body["reasoning_effort"] = provider.reasoningEffort
         }
         if (!request.tools.isNullOrEmpty()) {
             if (!provider.toolCalling) {
