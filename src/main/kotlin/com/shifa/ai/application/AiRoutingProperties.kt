@@ -53,6 +53,9 @@ class AiRoutingProperties {
         var parallelToolCalls: Boolean = true
         var jsonObject: Boolean = true
 
+        /** Room added to every call's token limit for a model whose thinking counts against it (0 = none). */
+        var thinkingTokens: Int = 0
+
         override fun toString(): String =
             "Provider(enabled=$enabled, baseUrl=$baseUrl, chatModel=$chatModel, apiKey=${if (apiKey.isBlank()) "<blank>" else "<set>"})"
     }
