@@ -8,7 +8,7 @@ plugins {
     kotlin("plugin.spring") version "2.4.21"
     // Not plugin.jpa: since Kotlin 2.4 it also opens every @Entity, which lets Hibernate proxy to-one relations that
     // these final entities load eagerly today (LazyInitializationException outside a transaction otherwise).
-    kotlin("plugin.noarg") version "2.4.21"
+    kotlin("plugin.noarg") version "2.5.0"
 
     // Quality gates (roadmap 1.11): static analysis with a baseline so existing code does not block, coverage floor.
     id("io.gitlab.arturbosch.detekt") version "1.23.8"
