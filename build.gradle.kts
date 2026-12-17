@@ -69,7 +69,7 @@ dependencies {
     // Caffeine caches (CacheConfig) and ShedLock so one instance runs each data-changing scheduled job
     implementation("com.github.ben-manes.caffeine:caffeine:3.1.8")
     implementation("net.javacrumbs.shedlock:shedlock-spring:7.10.1")
-    implementation("net.javacrumbs.shedlock:shedlock-provider-jdbc-template:7.10.1")
+    implementation("net.javacrumbs.shedlock:shedlock-provider-jdbc-template:7.12.0")
     // Rate limiting (IP, per-user and AI buckets)
     implementation("com.bucket4j:bucket4j_jdk17-core:8.22.0")
 
