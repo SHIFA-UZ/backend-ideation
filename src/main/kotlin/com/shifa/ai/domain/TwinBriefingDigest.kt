@@ -42,7 +42,8 @@ internal object TwinBriefingDigest {
     )
 
     fun of(facts: List<TwinBriefingFact>, today: LocalDate): Digest {
-        val all = facts.mapIndexed { index, fact -> Numbered(index + 1, fact) }.sortedBy { it.fact.date }
+        // Only what a doctor confirmed is sorted; documents and the profile's words keep their numbers and are told apart.
+        val all = numbered(facts).filter { it.fact.trust == TwinTrust.DOCTOR_CONFIRMED }.sortedBy { it.fact.date }
         val (old, half) = all.partition { TwinBriefingPrompt.age(it.fact.date, today) == "older" }
         val diagnoses = all.filter { it.fact.type == "DIAGNOSIS" && it.fact.region != TEETH }
         val lasting = diagnoses.filter { ClinicalWording.isLastingIllness(it.fact.text) }.distinctBy { ClinicalWording.plain(it.fact.text) }
@@ -102,7 +103,7 @@ internal object TwinBriefingDigest {
 
     // What the doctor who replaced a medicine noted that day. The record does not say that it was the reason, so
     // neither does the digest. Teeth are another matter, and a lasting illness is told under its own heading.
-    private fun notedWith(change: Numbered, all: List<Numbered>, lasting: List<Numbered>): List<Numbered> = all.filter {
+    internal fun notedWith(change: Numbered, all: List<Numbered>, lasting: List<Numbered>): List<Numbered> = all.filter {
         it.fact.date == change.fact.date && it.fact.doctor == change.fact.doctor && it.fact.region != TEETH &&
             it.fact.type in setOf("SYMPTOM", "DIAGNOSIS") && it !in lasting
     }
@@ -132,23 +133,67 @@ internal object TwinBriefingDigest {
         return taken
     }
 
+    /** Each fact with its number in [facts], from 1: what a step or an answer names it by. */
+    fun numbered(facts: List<TwinBriefingFact>): List<Numbered> = facts.mapIndexed { index, fact -> Numbered(index + 1, fact) }
+
+    private const val ALLERGIES = "ALLERGIES"
+    private const val TAKEN_NOW = "MEDICINES TAKEN NOW"
+    private const val REPLACED = "REGULAR MEDICINES REPLACED, AND WHAT WAS NOTED THAT DAY"
+    private const val WHEN_NEEDED = "MEDICINES TAKEN ONLY WHEN NEEDED"
+    private const val UNCLEAR = "OLD MEDICINES, NOT RECORDED WHETHER STILL TAKEN"
+    private const val LASTING = "LASTING ILLNESSES"
+    private const val LAST_CHECK = "LAST CHECK OF A LASTING ILLNESS"
+    private const val BIG_EVENTS = "OPERATIONS AND SERIOUS INJURIES, OLDER"
+    private const val HALF_YEAR = "VISITS OF THIS HALF-YEAR"
+    private const val LAST_MONTH = "VISITS OF THE LAST MONTH"
+    private const val OLDER = "OLDER ILLNESSES, PROBABLY OVER"
+    const val PROFILE = "WRITTEN IN THE PATIENT'S PROFILE, NOT CONFIRMED BY A DOCTOR"
+    const val DOCUMENTS = "DOCUMENTS ON FILE, KNOWN ONLY BY TITLE AND DATE"
+
+    // What is true of the patient today, whatever a briefing or a question is about.
+    private val CURRENT = setOf(ALLERGIES, TAKEN_NOW)
+    private val OVERVIEW = setOf(ALLERGIES, TAKEN_NOW, REPLACED, WHEN_NEEDED, UNCLEAR, LASTING, LAST_CHECK, BIG_EVENTS, PROFILE)
+
     /** The digest as the model reads it: a heading, then one line per fact or visit. A heading with nothing is left out. */
-    fun lines(facts: List<TwinBriefingFact>, today: LocalDate): String {
-        val digest = of(facts, today)
-        return listOf(
-            "ALLERGIES" to digest.allergies.map(::line),
-            "MEDICINES TAKEN NOW" to digest.medicines.now.map(::line),
-            "REGULAR MEDICINES REPLACED, AND WHAT WAS NOTED THAT DAY" to digest.changes.map(::changed),
-            "MEDICINES TAKEN ONLY WHEN NEEDED" to digest.medicines.whenNeeded.map(::line),
-            "OLD MEDICINES, NOT RECORDED WHETHER STILL TAKEN" to digest.medicines.unclear.map(::line),
-            "LASTING ILLNESSES" to digest.lasting.map(::line),
-            "LAST CHECK OF A LASTING ILLNESS" to digest.lastChecks.map(::line),
-            "OPERATIONS AND SERIOUS INJURIES, OLDER" to digest.bigEvents.map(::line),
-            "VISITS OF THIS HALF-YEAR" to visits(digest.halfYear, today),
-            "VISITS OF THE LAST MONTH" to visits(digest.recent, today),
-            "OLDER ILLNESSES, PROBABLY OVER" to digest.older.map(::line),
-        ).filter { it.second.isNotEmpty() }.joinToString("\n\n") { (heading, lines) -> "$heading\n${lines.joinToString("\n")}" }
+    fun lines(facts: List<TwinBriefingFact>, today: LocalDate): String = text(sections(facts, today))
+
+    /** Only what is true today (allergies, medicines taken now): what a briefing of one place in the body starts with. */
+    fun current(facts: List<TwinBriefingFact>, today: LocalDate): String = text(sections(facts, today).filter { it.first in CURRENT })
+
+    /** What is current and what lasts, without the visits: what an answer or a "what is new" goes by. */
+    fun overview(facts: List<TwinBriefingFact>, today: LocalDate): String = text(sections(facts, today).filter { it.first in OVERVIEW })
+
+    /** [entries] as one line per visit, as the visits of the digest are written. */
+    fun visitLines(entries: List<Numbered>, today: LocalDate): List<String> = visits(entries.sortedBy { it.fact.date }, today)
+
+    /** One line per document on file: its title, kind, date and who added it. Never what it shows: nobody read it. */
+    fun documentLines(entries: List<Numbered>): List<String> = entries.map { entry ->
+        listOfNotNull("[${entry.number}] ${entry.fact.text}", entry.fact.type, entry.fact.date.toString(), entry.fact.doctor?.let { "added by $it" })
+            .joinToString(" | ")
     }
+
+    private fun sections(facts: List<TwinBriefingFact>, today: LocalDate): List<Pair<String, List<String>>> {
+        val digest = of(facts, today)
+        val others = numbered(facts)
+        return listOf(
+            ALLERGIES to digest.allergies.map(::line),
+            TAKEN_NOW to digest.medicines.now.map(::line),
+            REPLACED to digest.changes.map(::changed),
+            WHEN_NEEDED to digest.medicines.whenNeeded.map(::line),
+            UNCLEAR to digest.medicines.unclear.map(::line),
+            LASTING to digest.lasting.map(::line),
+            LAST_CHECK to digest.lastChecks.map(::line),
+            BIG_EVENTS to digest.bigEvents.map(::line),
+            PROFILE to others.filter { it.fact.trust == TwinTrust.PATIENT_REPORTED }.map { "[${it.number}] ${it.fact.text}" },
+            HALF_YEAR to visits(digest.halfYear, today),
+            LAST_MONTH to visits(digest.recent, today),
+            OLDER to digest.older.map(::line),
+            DOCUMENTS to documentLines(others.filter { it.fact.trust == TwinTrust.DOCUMENT }),
+        ).filter { it.second.isNotEmpty() }
+    }
+
+    private fun text(sections: List<Pair<String, List<String>>>): String =
+        sections.joinToString("\n\n") { (heading, lines) -> "$heading\n${lines.joinToString("\n")}" }
 
     private fun line(entry: Numbered): String = listOfNotNull(
         "[${entry.number}] ${entry.fact.text}",
@@ -158,14 +203,20 @@ internal object TwinBriefingDigest {
 
     private fun changed(change: Change): String = listOfNotNull(
         line(change.entry),
-        change.noted.takeIf { it.isNotEmpty() }?.joinToString(", ", "noted that day: ") { "[${it.number}] ${it.fact.text}" },
+        change.noted.takeIf { it.isNotEmpty() }?.joinToString(", ", "${noted(change)}: ") { "[${it.number}] ${it.fact.text}" },
     ).joinToString(" | ")
+
+    // The record holds what was noted on the day of a change, never that it was the reason: the line says so.
+    private const val NOTED = "noted that day (the record does not say it was the reason)"
+
+    private fun noted(change: Change): String = if (ClinicalWording.givesReason(change.entry.fact.text)) "noted that day" else NOTED
 
     // One line per visit: the same day, doctor and place in the body.
     private fun visits(entries: List<Numbered>, today: LocalDate): List<String> =
         entries.groupBy { Triple(it.fact.date, it.fact.doctor, it.fact.region) }.map { (visit, told) ->
             val (date, doctor, region) = visit
             val parts = listOf(
+                "allergy" to told.filter { it.fact.type == "ALLERGY" },
                 "found" to told.filter { it.fact.type == "DIAGNOSIS" },
                 "complaint or check" to told.filter { it.fact.type == "SYMPTOM" },
                 "done" to told.filter { it.fact.type == "THERAPY" },

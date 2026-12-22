@@ -75,6 +75,14 @@ internal object ClinicalWording {
         "протез", "трансплант", "ампутац", "сепсис", "тромбоз", "эмболи",
     )
 
+    // Words that give a reason. "since" and "uchun" are left out: they mostly mean a time and a purpose.
+    private val reason = listOf(
+        "because", "due to", "owing to", "as a result of", "caused by", "on account of",
+        "sababli", "tufayli", "chunki", "sababidan", "oqibatida", "natijasida", "sabab bo'l",
+        "потому что", "так как", "из-за", "поскольку", "вследствие", "в связи с", "по причине",
+    )
+    private val nothing = setOf("", "-", "no", "none", "n/a", "yo'q", "yoq", "нет", "нету", "отсутствуют", "отсутствует")
+
     fun plain(text: String): String = text.lowercase().replace(apostrophes, "'")
 
     /** How many days the words give a course of medicine; null when they name no length. */
@@ -122,6 +130,12 @@ internal object ClinicalWording {
         if (acute.any { said.trimStart().startsWith(it) }) return false
         return said.hasAny(lastingStems) || word.findAll(said).any { it.value in lastingWords }
     }
+
+    /** Whether the words give a reason for something ("because of a cough"). */
+    fun givesReason(text: String): Boolean = plain(text).hasAny(reason)
+
+    /** Whether a free-text answer says "nothing" ("none", "yo'q", "нет", a dash). */
+    fun saysNothing(text: String): Boolean = plain(text).trim().trim('.', ' ') in nothing
 
     fun isBigEvent(text: String): Boolean = affirmed(text).hasAny(bigEventStems)
 

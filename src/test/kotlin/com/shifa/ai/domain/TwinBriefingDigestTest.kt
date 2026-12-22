@@ -153,7 +153,7 @@ class TwinBriefingDigestTest {
             lines.contains(
                 "REGULAR MEDICINES REPLACED, AND WHAT WAS NOTED THAT DAY\n" +
                     "[4] Losartan 50 mg once daily in place of lisinopril | 2023-08-19 | Dr. A | " +
-                    "noted that day: [2] Blood pressure 145/90, a dry cough has appeared",
+                    "noted that day (the record does not say it was the reason): [2] Blood pressure 145/90, a dry cough has appeared",
             ),
         )
         assertFalse(lines.contains("tooth 36"))
@@ -175,5 +175,39 @@ class TwinBriefingDigestTest {
 
         assertTrue(digest.changes.isEmpty())
         assertEquals(listOf(5, 6), digest.halfYear.numbers())
+    }
+
+    @Test
+    fun `a change whose own words give the reason is not said to lack one`() {
+        val lines = TwinBriefingDigest.lines(
+            listOf(
+                fact("2023-06-22", "MEDICATION", "Lisinopril 10 mg every morning, long term"),
+                fact("2023-08-19", "SYMPTOM", "A dry cough has appeared"),
+                fact("2023-08-19", "MEDICATION", "Losartan 50 mg once daily in place of lisinopril because of the cough"),
+            ),
+            today,
+        )
+
+        assertTrue(lines.contains("because of the cough | 2023-08-19 | Dr. A | noted that day: [2] A dry cough has appeared"))
+    }
+
+    @Test
+    fun `documents and the profile's words stand apart from the facts and are not sorted as facts`() {
+        val facts = listOf(
+            fact("2023-06-22", "ALLERGY", "Allergy to penicillin", "GENERAL"),
+            fact("2026-11-02", "LAB", "Blood test", "GENERAL").copy(trust = TwinTrust.DOCUMENT, doctor = "Dr. B"),
+            fact("2026-12-22", "ALLERGY", "Sulfonamides", "GENERAL").copy(trust = TwinTrust.PATIENT_REPORTED, doctor = null),
+        )
+
+        val digest = TwinBriefingDigest.of(facts, today)
+        val lines = TwinBriefingDigest.lines(facts, today)
+
+        assertEquals(listOf(1), digest.allergies.numbers())
+        assertTrue(digest.lasting.isEmpty() && digest.recent.isEmpty())
+        assertTrue(lines.contains("WRITTEN IN THE PATIENT'S PROFILE, NOT CONFIRMED BY A DOCTOR\n[3] Sulfonamides"))
+        assertTrue(lines.contains("DOCUMENTS ON FILE, KNOWN ONLY BY TITLE AND DATE\n[2] Blood test | LAB | 2026-11-02 | added by Dr. B"))
+        // What an answer goes by has no visits and no documents; a briefing of one place starts with what is true today.
+        assertFalse(TwinBriefingDigest.overview(facts, today).contains("DOCUMENTS"))
+        assertEquals("ALLERGIES\n[1] Allergy to penicillin | 2023-06-22 | Dr. A", TwinBriefingDigest.current(facts, today))
     }
 }

@@ -16,6 +16,8 @@ class TwinBriefingPromptTest {
         doctor = "Dr. A",
     )
 
+    private val heart = "HEART_CIRCULATION"
+
     private val facts = listOf(
         fact(8, "TEETH_MOUTH", "Caries", tooth = 46),
         fact(3, "HEART_CIRCULATION", "Hypertension"),
@@ -74,22 +76,54 @@ class TwinBriefingPromptTest {
     @Test
     fun `the model gets the scope and one line per fact, and never a name of the patient`() {
         val scope = TwinBriefingScope(region = "TEETH_MOUTH", tooth = 46)
-        val user = TwinBriefingPrompt.user(TwinBriefingPrompt.scoped(facts, scope), scope, today)
+        val user = TwinBriefingPrompt.user(facts, TwinBriefingPrompt.scoped(facts, scope), scope, today)
 
-        assertTrue(user.startsWith("Scope: tooth 46 (FDI numbering)."))
+        assertTrue(user.startsWith("Scope: tooth 46 (FDI numbering).\nToday: 2026-12-12"))
         assertTrue(user.contains("2026-12-08 | recent | DIAGNOSIS | TEETH_MOUTH | tooth 46 | Caries | confirmed by Dr. A"))
         assertFalse(user.contains("Hypertension"))
-        assertTrue(TwinBriefingPrompt.user(facts, TwinBriefingScope(), today).startsWith("Scope: the whole patient.\nToday: 2026-12-12"))
         assertTrue(TwinBriefingPrompt.system(OutputLanguage.UZ).contains("Uzbek in Latin script"))
     }
 
     @Test
-    fun `the facts are numbered for the story's steps`() {
-        val user = TwinBriefingPrompt.user(TwinBriefingPrompt.scoped(facts, TwinBriefingScope()), TwinBriefingScope(), today)
+    fun `a place in the body is told after the whole patient's allergies and medicines, with the whole patient's numbers`() {
+        val all = facts + listOf(
+            TwinBriefingFact(LocalDate.of(2024, 3, 1), "ALLERGY", "GENERAL", "Allergy to penicillin", null, "Dr. B"),
+            TwinBriefingFact(LocalDate.of(2024, 3, 1), "MEDICATION", "HEART_CIRCULATION", "Losartan 50 mg once daily, long term", null, "Dr. B"),
+        )
+        val scope = TwinBriefingScope(region = "TEETH_MOUTH")
+        val user = TwinBriefingPrompt.user(all, TwinBriefingPrompt.scoped(all, scope, today), scope, today)
 
-        assertTrue(user.contains("1. | 2026-12-01 | recent | DIAGNOSIS | TEETH_MOUTH | Gingivitis"))
-        assertTrue(user.contains("4. | 2026-12-08 | recent | DIAGNOSIS | TEETH_MOUTH | tooth 46 | Caries"))
+        assertTrue(user.contains("ABOUT THE WHOLE PATIENT\n\nALLERGIES\n[${all.size - 1}] Allergy to penicillin | 2024-03-01 | Dr. B"))
+        assertTrue(user.contains("MEDICINES TAKEN NOW\n[${all.size}] Losartan 50 mg once daily, long term"))
+        val tooth = all.indexOfFirst { it.text == "Caries" } + 1
+        assertTrue(user.contains("CONFIRMED FACTS OF THIS SCOPE, oldest first\n"))
+        assertTrue(user.contains("[$tooth] | 2026-12-08 | recent | DIAGNOSIS | TEETH_MOUTH | tooth 46 | Caries"))
+        // The heart's own facts are not the mouth's.
+        assertFalse(user.substringAfter("CONFIRMED FACTS").contains("Losartan"))
         assertTrue(TwinBriefingPrompt.system(OutputLanguage.EN).contains("\"story\""))
+    }
+
+    @Test
+    fun `what is new is everything confirmed or filed after the doctor's last visit`() {
+        val all = listOf(
+            TwinBriefingFact(LocalDate.of(2026, 6, 1), "MEDICATION", "HEART_CIRCULATION", "Lisinopril 10 mg every morning, long term", null, "Dr. A"),
+            TwinBriefingFact(LocalDate.of(2026, 10, 3), "SYMPTOM", "HEART_CIRCULATION", "A dry cough has appeared", null, "Dr. B"),
+            TwinBriefingFact(LocalDate.of(2026, 10, 3), "MEDICATION", "HEART_CIRCULATION", "Losartan 50 mg once daily in place of lisinopril", null, "Dr. B"),
+            TwinBriefingFact(LocalDate.of(2026, 11, 2), "LAB", "GENERAL", "Blood test", null, "Dr. B", trust = TwinTrust.DOCUMENT),
+            TwinBriefingFact(today, "ALLERGY", "GENERAL", "Sulfonamides", null, null, trust = TwinTrust.PATIENT_REPORTED),
+        )
+        val lastSeen = LocalDate.of(2026, 6, 1)
+
+        val user = TwinBriefingPrompt.changesUser(all, lastSeen, today)
+
+        assertEquals(listOf(2, 3, 4), TwinBriefingPrompt.newSince(all, lastSeen).map { it.number })
+        assertTrue(user.startsWith("Today: 2026-12-12\nThe doctor last saw the patient on: 2026-06-01"))
+        assertTrue(user.contains("KNOWN OF THE PATIENT TODAY\n\nMEDICINES TAKEN NOW\n[3] Losartan 50 mg"))
+        assertTrue(
+            user.contains("NEW SINCE THEN\n2026-10-03 | Dr. B | HEART_CIRCULATION | complaint or check: [2] A dry cough has appeared; medicine: [3] Losartan"),
+        )
+        assertTrue(user.contains("DOCUMENTS ADDED SINCE THEN, KNOWN ONLY BY TITLE AND DATE\n[4] Blood test | LAB | 2026-11-02 | added by Dr. B"))
+        assertTrue(TwinBriefingPrompt.changesSystem(OutputLanguage.RU).contains("Russian"))
     }
 
     @Test
@@ -124,7 +158,8 @@ class TwinBriefingPromptTest {
             today,
         )
 
-        assertTrue(user.startsWith("Today: 2026-12-12\nConfirmed facts:\n1. | 2026-12-08 | recent | DIAGNOSIS"))
+        assertTrue(user.startsWith("Today: 2026-12-12\n\n"))
+        assertTrue(user.contains("EVERY CONFIRMED FACT, oldest first\n[1] | 2026-12-08 | recent | DIAGNOSIS"))
         assertTrue(user.endsWith("Question: Which tooth was filled?"))
         // Only the newest earlier questions go along.
         assertFalse(user.contains("Question 2"))
@@ -141,5 +176,29 @@ class TwinBriefingPromptTest {
         )
 
         assertEquals(listOf("Losartan 50 mg. Qon bosimi 145/90."), steps.map { it.text })
+    }
+
+    @Test
+    fun `a question is answered from what is current first, and the profile's word is told apart from the sources`() {
+        val all = listOf(
+            TwinBriefingFact(LocalDate.of(2023, 6, 1), "MEDICATION", heart, "Lisinopril 10 mg every morning, long term", null, "Dr. A", key = "fact-1"),
+            TwinBriefingFact(LocalDate.of(2023, 8, 3), "MEDICATION", heart, "Losartan 50 mg once daily in place of lisinopril", null, "Dr. B", key = "fact-2"),
+            TwinBriefingFact(LocalDate.of(2026, 11, 2), "LAB", "GENERAL", "Blood test", null, "Dr. B", key = "document-7", trust = TwinTrust.DOCUMENT),
+            TwinBriefingFact(today, "ALLERGY", "GENERAL", "Sulfonamides", null, null, key = "profile-allergy", trust = TwinTrust.PATIENT_REPORTED),
+        )
+
+        val user = TwinBriefingPrompt.askUser(all, "What does she take?", emptyList(), today)
+
+        assertTrue(user.contains("KNOWN OF THE PATIENT TODAY\n\nMEDICINES TAKEN NOW\n[2] Losartan 50 mg once daily in place of lisinopril"))
+        assertTrue(user.contains("WRITTEN IN THE PATIENT'S PROFILE, NOT CONFIRMED BY A DOCTOR\n[4] Sulfonamides"))
+        // The finished medicine is still among the facts, for a question about the past.
+        assertTrue(user.contains("[1] | 2023-06-01 | older | MEDICATION | HEART_CIRCULATION | Lisinopril"))
+        assertFalse(user.substringAfter("EVERY CONFIRMED FACT").substringBefore("DOCUMENTS ON FILE").contains("Sulfonamides"))
+        assertTrue(user.contains("DOCUMENTS ON FILE, KNOWN ONLY BY TITLE AND DATE\n[3] Blood test"))
+        assertEquals(listOf("fact-2", "document-7"), TwinBriefingPrompt.sources(listOf(2, 3, 4), all))
+        assertEquals(listOf(TwinReported("ALLERGY", "Sulfonamides")), TwinBriefingPrompt.reported(listOf(2, 4, 4), all))
+        val steps = TwinBriefingPrompt.steps(listOf("The profile names sulfonamides." to listOf(4), "Again." to listOf(4, 2)), all)
+        assertEquals(listOf(TwinReported("ALLERGY", "Sulfonamides")), steps[0].reported)
+        assertEquals(TwinBriefingStep("Again.", listOf("fact-2")), steps[1])
     }
 }
