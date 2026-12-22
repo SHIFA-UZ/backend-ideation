@@ -1,0 +1,164 @@
+package com.shifa.ai.domain
+
+import java.time.LocalDate
+
+/**
+ * Sorts a whole patient's confirmed facts before a model tells them: allergies, the medicines taken now, lasting
+ * illnesses, operations and serious injuries, then the visits of the last half-year. A model left to work this out
+ * from the bare list calls finished courses current and leaves out regular medicines (MedGemma trial, 22 Dec 2026).
+ *
+ * Every line keeps the number of its fact in the list it came from, so a told step still finds its twin entries.
+ * What the words do not settle is said as such: a medicine with no end is listed as unclear, and an old diagnosis
+ * that is not known to last stays under "older". Old symptoms, treatments and finished courses are not sent.
+ */
+internal object TwinBriefingDigest {
+    private const val TEETH = "TEETH_MOUTH"
+    private const val GENERAL = "GENERAL"
+
+    /** One fact with its number in the whole list, from 1. */
+    data class Numbered(val number: Int, val fact: TwinBriefingFact)
+
+    data class Medicines(
+        val now: List<Numbered>,
+        val whenNeeded: List<Numbered>,
+        val unclear: List<Numbered>,
+    )
+
+    data class Digest(
+        val allergies: List<Numbered>,
+        val medicines: Medicines,
+        val lasting: List<Numbered>,
+        val lastChecks: List<Numbered>,
+        val bigEvents: List<Numbered>,
+        val halfYear: List<Numbered>,
+        val recent: List<Numbered>,
+        val older: List<Numbered>,
+    )
+
+    fun of(facts: List<TwinBriefingFact>, today: LocalDate): Digest {
+        val all = facts.mapIndexed { index, fact -> Numbered(index + 1, fact) }.sortedBy { it.fact.date }
+        val (old, half) = all.partition { TwinBriefingPrompt.age(it.fact.date, today) == "older" }
+        val diagnoses = all.filter { it.fact.type == "DIAGNOSIS" && it.fact.region != TEETH }
+        val lasting = diagnoses.filter { ClinicalWording.isLastingIllness(it.fact.text) }.distinctBy { ClinicalWording.plain(it.fact.text) }
+        val bigEvents = old.filter {
+            it.fact.type in setOf("DIAGNOSIS", "THERAPY") && it.fact.region != TEETH &&
+                it !in lasting && ClinicalWording.isBigEvent(it.fact.text)
+        }
+        val told = (lasting + bigEvents).toSet()
+        val (recent, halfYear) = half.partition { TwinBriefingPrompt.age(it.fact.date, today) == "recent" }
+        return Digest(
+            allergies = all.filter { it.fact.type == "ALLERGY" }.distinctBy { ClinicalWording.plain(it.fact.text) },
+            medicines = medicines(all, today),
+            lasting = lasting,
+            lastChecks = lastChecks(all, lasting).filter { it in old },
+            bigEvents = bigEvents,
+            halfYear = halfYear.filterNot { it.fact.type == "ALLERGY" },
+            recent = recent.filterNot { it.fact.type == "ALLERGY" },
+            older = diagnoses.filter { it in old && it !in told }.asReversed().distinctBy { ClinicalWording.plain(it.fact.text) }.asReversed(),
+        )
+    }
+
+    /**
+     * Which medicines the patient takes now. The entries are read oldest first: a newer entry of the same medicine
+     * takes the place of the older one (a new dose), "losartan in place of lisinopril" ends lisinopril, and a course
+     * with a length is over when its days are. A medicine is taken now when its entry says so (its kind or its
+     * words), or when it follows one that was.
+     */
+    fun medicines(facts: List<Numbered>, today: LocalDate): Medicines {
+        val now = mutableListOf<Numbered>()
+        val whenNeeded = mutableListOf<Numbered>()
+        val unclear = mutableListOf<Numbered>()
+        facts.filter { it.fact.type == "MEDICATION" || it.fact.type == "CURRENT_MEDICATION" }.forEach { entry ->
+            val text = entry.fact.text
+            val stated = entry.fact.type == "CURRENT_MEDICATION"
+            val followed = ClinicalWording.replacedMedicines(text).map { now.end(it) }.any { it }
+            when {
+                ClinicalWording.isStopped(text) -> now.filter { ClinicalWording.medicine(it.fact.text)?.let { m -> ClinicalWording.names(text, m) } == true }
+                    .forEach { ended -> ClinicalWording.medicine(ended.fact.text)?.let { now.end(it) } }
+                !stated && ClinicalWording.courseDays(text) != null -> Unit
+                !stated && ClinicalWording.isWhenNeeded(text) -> whenNeeded.renew(entry)
+                stated || followed || ClinicalWording.isLongTerm(text) || now.any { it.sameMedicine(entry) } -> {
+                    now.renew(entry)
+                    unclear.removeAll { it.sameMedicine(entry) }
+                }
+                ClinicalWording.isForSymptom(text) || !ClinicalWording.hasDose(text) -> Unit
+                else -> unclear.renew(entry)
+            }
+        }
+        // One of this half-year is told with its visit, where its date speaks for itself.
+        return Medicines(now, whenNeeded, unclear.filter { TwinBriefingPrompt.age(it.fact.date, today) == "older" })
+    }
+
+    // The newest follow-up of a lasting illness: a finding in its place in the body, on a day that brought no new
+    // diagnosis there. GENERAL is no place, so it has none.
+    private fun lastChecks(all: List<Numbered>, lasting: List<Numbered>): List<Numbered> =
+        lasting.map { it.fact.region }.distinct().filter { it != GENERAL }.mapNotNull { region ->
+            val there = all.filter { it.fact.region == region }
+            val diagnosed = there.filter { it.fact.type == "DIAGNOSIS" }.map { it.fact.date }.toSet()
+            there.lastOrNull { it.fact.type == "SYMPTOM" && it.fact.date !in diagnosed }
+        }
+
+    private fun Numbered.sameMedicine(newer: Numbered): Boolean =
+        ClinicalWording.medicine(fact.text)?.let { ClinicalWording.names(newer.fact.text, it) } == true
+
+    // An entry that lists several medicines stays when only one of them changed; the newer entry stands beside it.
+    private fun MutableList<Numbered>.renew(newer: Numbered) {
+        removeAll { it.sameMedicine(newer) && (!ClinicalWording.listsSeveral(it.fact.text) || ClinicalWording.listsSeveral(newer.fact.text)) }
+        add(newer)
+    }
+
+    // Ends the medicine of [stem]; true when it was being taken.
+    private fun MutableList<Numbered>.end(stem: String): Boolean {
+        val taken = any { ClinicalWording.names(it.fact.text, stem) }
+        removeAll { ClinicalWording.names(it.fact.text, stem) && !ClinicalWording.listsSeveral(it.fact.text) }
+        return taken
+    }
+
+    /** The digest as the model reads it: a heading, then one line per fact or visit. A heading with nothing is left out. */
+    fun lines(facts: List<TwinBriefingFact>, today: LocalDate): String {
+        val digest = of(facts, today)
+        return listOf(
+            "ALLERGIES" to digest.allergies.map(::line),
+            "MEDICINES TAKEN NOW" to digest.medicines.now.map(::line),
+            "MEDICINES TAKEN ONLY WHEN NEEDED" to digest.medicines.whenNeeded.map(::line),
+            "OLD MEDICINES, NOT RECORDED WHETHER STILL TAKEN" to digest.medicines.unclear.map(::line),
+            "LASTING ILLNESSES" to digest.lasting.map(::line),
+            "LAST CHECK OF A LASTING ILLNESS" to digest.lastChecks.map(::line),
+            "OPERATIONS AND SERIOUS INJURIES, OLDER" to digest.bigEvents.map(::line),
+            "VISITS OF THIS HALF-YEAR" to visits(digest.halfYear, today),
+            "VISITS OF THE LAST MONTH" to visits(digest.recent, today),
+            "OLDER ILLNESSES, PROBABLY OVER" to digest.older.map(::line),
+        ).filter { it.second.isNotEmpty() }.joinToString("\n\n") { (heading, lines) -> "$heading\n${lines.joinToString("\n")}" }
+    }
+
+    private fun line(entry: Numbered): String = listOfNotNull(
+        "[${entry.number}] ${entry.fact.text}",
+        entry.fact.date.toString(),
+        entry.fact.doctor,
+    ).joinToString(" | ")
+
+    // One line per visit: the same day, doctor and place in the body.
+    private fun visits(entries: List<Numbered>, today: LocalDate): List<String> =
+        entries.groupBy { Triple(it.fact.date, it.fact.doctor, it.fact.region) }.map { (visit, told) ->
+            val (date, doctor, region) = visit
+            val parts = listOf(
+                "found" to told.filter { it.fact.type == "DIAGNOSIS" },
+                "complaint or check" to told.filter { it.fact.type == "SYMPTOM" },
+                "done" to told.filter { it.fact.type == "THERAPY" },
+                "medicine" to told.filter { it.fact.type == "MEDICATION" || it.fact.type == "CURRENT_MEDICATION" },
+            ).filter { it.second.isNotEmpty() }.joinToString("; ") { (label, of) -> "$label: ${of.joinToString(", ") { said(it, today) }}" }
+            listOfNotNull(date.toString(), doctor, region, parts).joinToString(" | ")
+        }
+
+    private fun said(entry: Numbered, today: LocalDate): String {
+        val fact = entry.fact
+        val details = listOfNotNull(fact.tooth?.let { "tooth $it" }, fact.side?.let { "side ${it.lowercase()}" }, course(fact, today))
+        return "[${entry.number}] ${fact.text}" + if (details.isEmpty()) "" else " (${details.joinToString(", ")})"
+    }
+
+    private fun course(fact: TwinBriefingFact, today: LocalDate): String? {
+        if (fact.type != "MEDICATION") return null
+        val end = ClinicalWording.courseDays(fact.text)?.let { fact.date.plusDays(it) } ?: return null
+        return if (end.isBefore(today)) "course finished" else "course runs until $end"
+    }
+}

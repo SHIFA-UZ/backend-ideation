@@ -132,4 +132,14 @@ class TwinBriefingPromptTest {
         assertEquals(listOf("fact-3", "fact-1"), TwinBriefingPrompt.sources(listOf(3, 1, 3, 99), keyed))
         assertTrue(TwinBriefingPrompt.askSystem(OutputLanguage.RU).contains("\"answer\""))
     }
+
+    @Test
+    fun `fact numbers left in the words are not spoken`() {
+        val steps = TwinBriefingPrompt.steps(
+            listOf("Losartan 50 mg [4]. Qon bosimi 145/90 [5, 6]." to listOf(1), "[17, 18]" to listOf(1)),
+            emptyList(),
+        )
+
+        assertEquals(listOf("Losartan 50 mg. Qon bosimi 145/90."), steps.map { it.text })
+    }
 }

@@ -61,7 +61,10 @@ class TwinBriefingService(
         val today = LocalDate.now(zone)
         val facts = TwinBriefingPrompt.scoped(confirmedFacts(patientId, doctorId, zone), scope, today)
         if (facts.isEmpty()) throw ResponseStatusException(HttpStatus.BAD_REQUEST, "Nothing is confirmed there yet")
-        val steps = ask(doctorId, language, TwinBriefingPrompt.user(facts, scope, today), facts)
+        val whole = scope == TwinBriefingScope()
+        val system = if (whole) TwinBriefingPrompt.wholePatientSystem(language) else TwinBriefingPrompt.system(language)
+        val user = if (whole) TwinBriefingPrompt.wholePatientUser(facts, today) else TwinBriefingPrompt.user(facts, scope, today)
+        val steps = ask(doctorId, language, system, user, facts)
         return Briefing(steps.joinToString(" ") { it.text }, facts.size, steps)
     }
 
@@ -77,11 +80,15 @@ class TwinBriefingService(
         language: OutputLanguage,
     ): ProviderBriefing? {
         val today = LocalDate.now(zone)
-        val scope = TwinBriefingScope()
-        val facts = TwinBriefingPrompt.scoped(confirmedFacts(patientId, doctorId, zone), scope, today)
+        val facts = TwinBriefingPrompt.scoped(confirmedFacts(patientId, doctorId, zone), TwinBriefingScope(), today)
         if (facts.isEmpty()) throw ResponseStatusException(HttpStatus.BAD_REQUEST, "Nothing is confirmed there yet")
-        val response = respond(doctorId, language, TwinBriefingPrompt.system(language), TwinBriefingPrompt.user(facts, scope, today), provider)
-            ?: return null
+        val response = respond(
+            doctorId,
+            language,
+            TwinBriefingPrompt.wholePatientSystem(language),
+            TwinBriefingPrompt.wholePatientUser(facts, today),
+            provider,
+        ) ?: return null
         val steps = story(response.content, facts) ?: return null
         return ProviderBriefing(Briefing(steps.joinToString(" ") { it.text }, facts.size, steps), facts, response.model, response.durationMs)
     }
@@ -142,10 +149,11 @@ class TwinBriefingService(
     private fun ask(
         doctorId: Long,
         language: OutputLanguage,
+        system: String,
         user: String,
         facts: List<TwinBriefingFact>,
     ): List<TwinBriefingStep> =
-        complete(doctorId, language, TwinBriefingPrompt.system(language), user)?.let { story(it, facts) }
+        complete(doctorId, language, system, user)?.let { story(it, facts) }
             ?: throw ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "The briefing could not be written")
 
     // The model's JSON answer; null when no provider gave one.

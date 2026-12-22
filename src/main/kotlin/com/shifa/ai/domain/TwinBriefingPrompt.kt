@@ -82,11 +82,7 @@ object TwinBriefingPrompt {
     }
 
     fun system(language: OutputLanguage): String {
-        val name = when (language) {
-            OutputLanguage.EN -> "English"
-            OutputLanguage.RU -> "Russian"
-            OutputLanguage.UZ -> "Uzbek in Latin script"
-        }
+        val name = languageName(language)
         return """
             You brief a doctor on one patient before a visit. You get the patient's confirmed facts, oldest first,
             numbered, each with its date, kind, place in the body, tooth and side (when one was named) and the doctor
@@ -111,6 +107,49 @@ object TwinBriefingPrompt {
             Plain sentences, no lists, no headings and no fact numbers in the sentences.
             Answer as JSON: {"story": [{"say": "...", "facts": [1, 2]}]}
         """.trimIndent()
+    }
+
+    /**
+     * What the model is told for the whole patient, whose facts come sorted by [TwinBriefingDigest]: it only tells
+     * them, and does not have to work out what is current, what lasts and what is over.
+     */
+    fun wholePatientSystem(language: OutputLanguage): String {
+        val name = languageName(language)
+        return """
+            You brief a doctor on one patient before a visit. You get the patient's confirmed facts, already sorted
+            under headings. Each fact has a number in square brackets, its date and the doctor who confirmed it.
+            The briefing is spoken aloud while a timeline shows the facts, so write it in $name as a story in steps:
+            three to six steps, fewer when there are few facts. A step is one or two short sentences that are easy to
+            say and to follow by ear. Each step lists the numbers of the facts it tells.
+            Tell the headings in this order, and leave out a heading that is not there:
+            1. ALLERGIES and MEDICINES TAKEN NOW: name every one of them, the medicines with their dose. Then the
+               medicines taken only when needed.
+            2. LASTING ILLNESSES: name every one, with the year it was found, and the last check when there is one.
+               OPERATIONS AND SERIOUS INJURIES: name each briefly, with its year.
+            3. VISITS OF THIS HALF-YEAR: briefly, what was found and what was done, oldest first.
+            4. VISITS OF THE LAST MONTH: in detail, what was found, what was done, what is still open.
+            Rules:
+            - Only a medicine under MEDICINES TAKEN NOW is a regular medicine. A medicine in a visit was given for
+              that visit's illness; when its course is finished, say it was given, never that the patient takes it.
+            - When there is no heading for allergies or medicines, say nothing about them.
+            - OLDER ILLNESSES, PROBABLY OVER and OLD MEDICINES are for you to know. Tell one only when it bears on
+              something of this half-year.
+            - Tell each fact once. Use only the facts given. Add no diagnosis, no advice and no guess.
+            - Name the doctor for the facts that matter most. Say dates as they are spoken, not as numbers with
+              dashes, and leave the fact numbers and the headings out of the sentences.
+            - Plain sentences, no lists.
+            Answer as JSON: {"story": [{"say": "...", "facts": [1, 2]}]}
+        """.trimIndent()
+    }
+
+    /** The sorted facts of the whole patient, as [wholePatientSystem] names them. */
+    fun wholePatientUser(facts: List<TwinBriefingFact>, today: LocalDate = LocalDate.now()): String =
+        "Today: $today\n\n${TwinBriefingDigest.lines(facts, today)}"
+
+    private fun languageName(language: OutputLanguage): String = when (language) {
+        OutputLanguage.EN -> "English"
+        OutputLanguage.RU -> "Russian"
+        OutputLanguage.UZ -> "Uzbek in Latin script"
     }
 
     fun user(facts: List<TwinBriefingFact>, scope: TwinBriefingScope, today: LocalDate = LocalDate.now()): String {
@@ -138,17 +177,15 @@ object TwinBriefingPrompt {
             ).joinToString(" | ")
         }
 
+    private val FACT_NUMBERS = Regex("\\s*\\[\\d+(?:\\s*,\\s*\\d+)*]")
+
     /** The most earlier questions of one briefing that go along with a new one, and the longest question. */
     const val MAX_EARLIER = 4
     const val MAX_QUESTION = 500
 
     /** What the model is told when the doctor asks a question during the briefing. */
     fun askSystem(language: OutputLanguage): String {
-        val name = when (language) {
-            OutputLanguage.EN -> "English"
-            OutputLanguage.RU -> "Russian"
-            OutputLanguage.UZ -> "Uzbek in Latin script"
-        }
+        val name = languageName(language)
         return """
             A doctor is being briefed on one patient and asks you a question. You get the patient's confirmed facts,
             oldest first, numbered, each with its date, how far back it lies, kind, place in the body, tooth and side
@@ -191,12 +228,12 @@ object TwinBriefingPrompt {
     /**
      * The story out of the model's steps: each a text and the numbers of the facts it tells, as [user] numbered
      * [facts]. A step without words is dropped, and so is a number that names no fact; a fact is shown at the first
-     * step that tells it.
+     * step that tells it. Fact numbers a model leaves in the words ("[16, 26]") are taken out: they would be spoken.
      */
     fun steps(told: List<Pair<String, List<Int>>>, facts: List<TwinBriefingFact>): List<TwinBriefingStep> {
         val seen = mutableSetOf<String>()
         return told.mapNotNull { (say, numbers) ->
-            val text = say.trim().takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+            val text = say.replace(FACT_NUMBERS, "").trim().takeIf { it.isNotEmpty() } ?: return@mapNotNull null
             val keys = numbers
                 .mapNotNull { facts.getOrNull(it - 1)?.key?.takeIf { key -> key.isNotEmpty() } }
                 .distinct()
