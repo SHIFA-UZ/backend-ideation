@@ -122,8 +122,9 @@ object TwinBriefingPrompt {
             three to six steps, fewer when there are few facts. A step is one or two short sentences that are easy to
             say and to follow by ear. Each step lists the numbers of the facts it tells.
             Tell the headings in this order, and leave out a heading that is not there:
-            1. ALLERGIES and MEDICINES TAKEN NOW: name every one of them, the medicines with their dose. Then the
-               medicines taken only when needed.
+            1. ALLERGIES and MEDICINES TAKEN NOW: name every one of them, the medicines with their dose. For a
+               REGULAR MEDICINE REPLACED say what it replaced and what was noted that day, in the note's words; call
+               it the reason only when the note does. Then the medicines taken only when needed.
             2. LASTING ILLNESSES: name every one, with the year it was found, and the last check when there is one.
                OPERATIONS AND SERIOUS INJURIES: name each briefly, with its year.
             3. VISITS OF THIS HALF-YEAR: briefly, what was found and what was done, oldest first.

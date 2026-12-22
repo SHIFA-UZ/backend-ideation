@@ -22,11 +22,17 @@ internal object TwinBriefingDigest {
         val now: List<Numbered>,
         val whenNeeded: List<Numbered>,
         val unclear: List<Numbered>,
+        /** The entries that put another medicine in the place of a regular one. */
+        val replacing: List<Numbered> = emptyList(),
     )
+
+    /** A regular medicine that was replaced, with what the same doctor noted that day. */
+    data class Change(val entry: Numbered, val noted: List<Numbered>)
 
     data class Digest(
         val allergies: List<Numbered>,
         val medicines: Medicines,
+        val changes: List<Change>,
         val lasting: List<Numbered>,
         val lastChecks: List<Numbered>,
         val bigEvents: List<Numbered>,
@@ -46,9 +52,12 @@ internal object TwinBriefingDigest {
         }
         val told = (lasting + bigEvents).toSet()
         val (recent, halfYear) = half.partition { TwinBriefingPrompt.age(it.fact.date, today) == "recent" }
+        val medicines = medicines(all, today)
         return Digest(
             allergies = all.filter { it.fact.type == "ALLERGY" }.distinctBy { ClinicalWording.plain(it.fact.text) },
-            medicines = medicines(all, today),
+            medicines = medicines,
+            changes = medicines.replacing.filter { it in old }.map { Change(it, notedWith(it, all, lasting)) }
+                .filter { it.noted.isNotEmpty() || it.entry !in medicines.now },
             lasting = lasting,
             lastChecks = lastChecks(all, lasting).filter { it in old },
             bigEvents = bigEvents,
@@ -68,10 +77,12 @@ internal object TwinBriefingDigest {
         val now = mutableListOf<Numbered>()
         val whenNeeded = mutableListOf<Numbered>()
         val unclear = mutableListOf<Numbered>()
+        val replacing = mutableListOf<Numbered>()
         facts.filter { it.fact.type == "MEDICATION" || it.fact.type == "CURRENT_MEDICATION" }.forEach { entry ->
             val text = entry.fact.text
             val stated = entry.fact.type == "CURRENT_MEDICATION"
             val followed = ClinicalWording.replacedMedicines(text).map { now.end(it) }.any { it }
+            if (followed) replacing.add(entry)
             when {
                 ClinicalWording.isStopped(text) -> now.filter { ClinicalWording.medicine(it.fact.text)?.let { m -> ClinicalWording.names(text, m) } == true }
                     .forEach { ended -> ClinicalWording.medicine(ended.fact.text)?.let { now.end(it) } }
@@ -86,7 +97,14 @@ internal object TwinBriefingDigest {
             }
         }
         // One of this half-year is told with its visit, where its date speaks for itself.
-        return Medicines(now, whenNeeded, unclear.filter { TwinBriefingPrompt.age(it.fact.date, today) == "older" })
+        return Medicines(now, whenNeeded, unclear.filter { TwinBriefingPrompt.age(it.fact.date, today) == "older" }, replacing)
+    }
+
+    // What the doctor who replaced a medicine noted that day. The record does not say that it was the reason, so
+    // neither does the digest. Teeth are another matter, and a lasting illness is told under its own heading.
+    private fun notedWith(change: Numbered, all: List<Numbered>, lasting: List<Numbered>): List<Numbered> = all.filter {
+        it.fact.date == change.fact.date && it.fact.doctor == change.fact.doctor && it.fact.region != TEETH &&
+            it.fact.type in setOf("SYMPTOM", "DIAGNOSIS") && it !in lasting
     }
 
     // The newest follow-up of a lasting illness: a finding in its place in the body, on a day that brought no new
@@ -120,6 +138,7 @@ internal object TwinBriefingDigest {
         return listOf(
             "ALLERGIES" to digest.allergies.map(::line),
             "MEDICINES TAKEN NOW" to digest.medicines.now.map(::line),
+            "REGULAR MEDICINES REPLACED, AND WHAT WAS NOTED THAT DAY" to digest.changes.map(::changed),
             "MEDICINES TAKEN ONLY WHEN NEEDED" to digest.medicines.whenNeeded.map(::line),
             "OLD MEDICINES, NOT RECORDED WHETHER STILL TAKEN" to digest.medicines.unclear.map(::line),
             "LASTING ILLNESSES" to digest.lasting.map(::line),
@@ -135,6 +154,11 @@ internal object TwinBriefingDigest {
         "[${entry.number}] ${entry.fact.text}",
         entry.fact.date.toString(),
         entry.fact.doctor,
+    ).joinToString(" | ")
+
+    private fun changed(change: Change): String = listOfNotNull(
+        line(change.entry),
+        change.noted.takeIf { it.isNotEmpty() }?.joinToString(", ", "noted that day: ") { "[${it.number}] ${it.fact.text}" },
     ).joinToString(" | ")
 
     // One line per visit: the same day, doctor and place in the body.

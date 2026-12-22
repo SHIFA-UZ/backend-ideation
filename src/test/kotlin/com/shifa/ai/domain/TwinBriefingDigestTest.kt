@@ -134,4 +134,46 @@ class TwinBriefingDigestTest {
         assertTrue(lines.contains("[5] Ambroxol 30 mg for 7 days (course finished)"))
         assertFalse(lines.contains("MEDICINES TAKEN NOW"))
     }
+
+    @Test
+    fun `a replaced regular medicine keeps what was noted that day, also after a new dose`() {
+        val lines = TwinBriefingDigest.lines(
+            listOf(
+                fact("2023-06-22", "MEDICATION", "Lisinopril 10 mg every morning, long term"),
+                fact("2023-08-19", "SYMPTOM", "Blood pressure 145/90, a dry cough has appeared"),
+                fact("2023-08-19", "SYMPTOM", "Pain in tooth 36", "TEETH_MOUTH"),
+                fact("2023-08-19", "MEDICATION", "Losartan 50 mg once daily in place of lisinopril"),
+                fact("2024-08-19", "MEDICATION", "Losartan 100 mg once daily"),
+            ),
+            today,
+        )
+
+        assertTrue(lines.contains("MEDICINES TAKEN NOW\n[5] Losartan 100 mg once daily | 2024-08-19 | Dr. A\n"))
+        assertTrue(
+            lines.contains(
+                "REGULAR MEDICINES REPLACED, AND WHAT WAS NOTED THAT DAY\n" +
+                    "[4] Losartan 50 mg once daily in place of lisinopril | 2023-08-19 | Dr. A | " +
+                    "noted that day: [2] Blood pressure 145/90, a dry cough has appeared",
+            ),
+        )
+        assertFalse(lines.contains("tooth 36"))
+    }
+
+    @Test
+    fun `a change of this half-year is told with its visit, a replaced course is not told`() {
+        val digest = TwinBriefingDigest.of(
+            listOf(
+                fact("2020-01-10", "MEDICATION", "Amoxicillin 500 mg for 7 days"),
+                fact("2020-01-12", "SYMPTOM", "Rash"),
+                fact("2020-01-12", "MEDICATION", "Azithromycin 500 mg for 3 days instead of amoxicillin"),
+                fact("2024-06-22", "MEDICATION", "Lisinopril 10 mg every morning, long term"),
+                fact("2026-11-19", "SYMPTOM", "Dry cough"),
+                fact("2026-11-19", "MEDICATION", "Losartan 50 mg once daily in place of lisinopril"),
+            ),
+            today,
+        )
+
+        assertTrue(digest.changes.isEmpty())
+        assertEquals(listOf(5, 6), digest.halfYear.numbers())
+    }
 }
