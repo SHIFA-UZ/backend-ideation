@@ -1,5 +1,6 @@
 package com.shifa.ai.domain
 
+import com.shifa.shared.util.MedicineWording
 import java.time.LocalDate
 
 /**
@@ -37,7 +38,7 @@ internal object TwinBriefingCheck {
         val words = told.joinToString(" ") { it.text }
         fun listed(entry: TwinBriefingDigest.Numbered) = entry.number in listed || ClinicalWording.plain(entry.fact.text) in listedWords
         val medicines = digest.medicines.now.filterNot { entry ->
-            listed(entry) || ClinicalWording.medicine(entry.fact.text)?.let { ClinicalWording.names(words, it) } == true
+            listed(entry) || MedicineWording.medicine(entry.fact.text)?.let { MedicineWording.names(words, it) } == true
         }
         return (digest.allergies.filterNot(::listed) + medicines + digest.lasting.filterNot(::listed)).distinct()
     }
