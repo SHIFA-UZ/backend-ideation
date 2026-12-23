@@ -144,4 +144,73 @@ class PatientTwinRulesTest {
         assertEquals(null, PatientTwinRules.figureOf("Other"))
         assertEquals(null, PatientTwinRules.figureOf(null))
     }
+
+    private fun fact(id: Long, daysAgo: Long, title: String, type: String = "CURRENT_MEDICATION") =
+        entry(id, TwinEntryKind.FACT, "HEART_CIRCULATION", now.minus(Duration.ofDays(daysAgo)), type, 1, title)
+
+    private fun taken(vararg facts: TwinEntry) =
+        PatientTwinRules.alwaysRelevant(PatientTwinRules.endMedicines(facts.toList())).map { it.title }
+
+    @Test
+    fun `a regular medicine that a later fact stopped, replaced or gave anew is no longer always relevant`() {
+        val oldDose = fact(1, 900, "Lizinopril 10 mg, kuniga 1 mahal")
+        val newDose = fact(2, 100, "Lizinopril 20 mg, kuniga 1 mahal")
+        val stop = fact(3, 8, "Lizinopril yo'tal sababli to'xtatildi", type = "THERAPY")
+        val losartan = fact(4, 8, "Lozartan 50 mg, kuniga 1 mahal")
+        val statin = fact(5, 400, "Atorvastatin 40 mg, kechqurun")
+
+        val ended = PatientTwinRules.endMedicines(listOf(losartan, stop, newDose, statin, oldDose))
+
+        assertEquals(listOf("Lozartan 50 mg, kuniga 1 mahal", "Atorvastatin 40 mg, kechqurun"), PatientTwinRules.alwaysRelevant(ended).map { it.title })
+        assertEquals(newDose.at, ended.first { it.key == oldDose.key }.endedAt)
+        assertEquals(stop.at, ended.first { it.key == newDose.key }.endedAt)
+        assertEquals(5, ended.size)
+
+        assertEquals(
+            listOf("Лозартан 50 мг вместо лизиноприла"),
+            taken(fact(6, 300, "Лизиноприл 10 мг постоянно"), fact(7, 20, "Лозартан 50 мг вместо лизиноприла")),
+        )
+        assertEquals(
+            listOf("Losartan 50 mg daily in place of lisinopril"),
+            taken(fact(8, 300, "Lisinopril 10 mg daily"), fact(9, 20, "Losartan 50 mg daily in place of lisinopril")),
+        )
+    }
+
+    @Test
+    fun `what the words do not end stays taken`() {
+        // A stop of another medicine, an older stop, a short course of the same medicine, an unknown wording.
+        assertEquals(
+            listOf("Metformin 1000 mg, kuniga 2 mahal"),
+            taken(
+                fact(1, 300, "Metformin 1000 mg, kuniga 2 mahal"),
+                fact(2, 20, "Lizinopril to'xtatildi", type = "THERAPY"),
+                fact(3, 500, "Metformin to'xtatildi", type = "THERAPY"),
+                fact(4, 10, "Metformin dozasi muhokama qilindi", type = "THERAPY"),
+            ),
+        )
+        // A stop that is denied, conditional or for a time, and a stop of the other medicine in the same sentence.
+        assertEquals(
+            listOf("Lizinopril 10 mg", "Lozartan 50 mg"),
+            taken(
+                fact(11, 300, "Lizinopril 10 mg"),
+                fact(12, 300, "Lozartan 50 mg"),
+                fact(13, 20, "Lizinoprilni to'xtatmaslik", type = "THERAPY"),
+                fact(14, 19, "Lizinopril 5 kunga to'xtatildi", type = "THERAPY"),
+                fact(15, 18, "Amlodipin to'xtatildi, lozartan davom ettiriladi", type = "THERAPY"),
+            ),
+        )
+        // A medicine confirmed again after the stop is taken again.
+        val again = fact(5, 300, "Bisoprolol 5 mg, ertalab").copy(
+            confirmedBy = listOf(
+                TwinConfirmation(1, null, now.minus(Duration.ofDays(300)), 50),
+                TwinConfirmation(1, null, now.minus(Duration.ofDays(5)), 51),
+            ),
+        )
+        assertEquals(listOf("Bisoprolol 5 mg, ertalab"), taken(again, fact(6, 30, "Bisoprolol to'xtatildi", type = "THERAPY")))
+        // An entry that lists several medicines is not ended by a fact about one of them.
+        val several = "Bisoprolol 5 mg, atorvastatin 20 mg"
+        assertEquals(listOf(several, "Atorvastatin 40 mg"), taken(fact(7, 300, several), fact(8, 30, "Atorvastatin 40 mg")))
+        // An allergy is never ended.
+        assertEquals(listOf("Penitsillin"), taken(allergy(9, 1, 300, "Penitsillin"), fact(10, 3, "Penitsillin to'xtatildi", type = "THERAPY")))
+    }
 }

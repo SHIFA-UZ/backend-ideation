@@ -1,7 +1,9 @@
 package com.shifa.patients.domain
 
+import com.shifa.shared.util.MedicineWording
 import java.time.Duration
 import java.time.Instant
+import java.time.ZoneOffset
 
 /** The patient twin as a doctor reads it: what is always relevant, the body region by region, and one history. */
 data class PatientTwin(
@@ -54,6 +56,11 @@ data class TwinEntry(
      * empty for a fact confirmed once. The entry itself is the oldest confirmation.
      */
     val confirmedBy: List<TwinConfirmation> = emptyList(),
+    /**
+     * For a regular medicine that is no longer taken as this entry says: when a later confirmed fact stopped it,
+     * replaced it or gave it anew, for instance at another dose (see [PatientTwinRules.endMedicines]). Null otherwise.
+     */
+    val endedAt: Instant? = null,
 )
 
 /** One doctor's confirmation of a fact at one visit. */
@@ -108,7 +115,42 @@ object PatientTwinRules {
         }
 
     fun alwaysRelevant(entries: List<TwinEntry>): List<TwinEntry> =
-        entries.filter { it.kind == TwinEntryKind.FACT && it.type in ALWAYS_RELEVANT_TYPES }
+        entries.filter { it.kind == TwinEntryKind.FACT && it.type in ALWAYS_RELEVANT_TYPES && it.endedAt == null }
+
+    private fun day(at: Instant) = at.atOffset(ZoneOffset.UTC).toLocalDate()
+
+    private const val CURRENT_MEDICATION = "CURRENT_MEDICATION"
+
+    // A stop or a replacement is confirmed as a medicine or as a therapy ("Lisinopril stopped").
+    private val ENDING_TYPES = setOf(CURRENT_MEDICATION, "MEDICATION", "THERAPY")
+
+    /**
+     * Marks the regular medicines that a later confirmed fact ended, by that fact's words: it says the medicine was
+     * stopped, it names another one "in place of" it, or it gives the same medicine anew as a regular one (a new
+     * dose). The entry stays in the history with [TwinEntry.endedAt]; it is no longer always relevant. An entry that
+     * lists several medicines is never ended by a fact about one of them, and a medicine confirmed again after the
+     * fact that ended it is taken again. Words the lists do not know end nothing.
+     */
+    fun endMedicines(entries: List<TwinEntry>): List<TwinEntry> {
+        val facts = entries.filter { it.kind == TwinEntryKind.FACT && it.type in ENDING_TYPES }
+        return entries.map { entry ->
+            if (entry.kind != TwinEntryKind.FACT || entry.type != CURRENT_MEDICATION) return@map entry
+            val stem = MedicineWording.medicine(entry.title) ?: return@map entry
+            val lastConfirmed = entry.confirmedBy.maxOfOrNull { it.at } ?: entry.at
+            val several = MedicineWording.listsSeveral(entry.title)
+            val end = facts.filter { it.key != entry.key && it.at.isAfter(lastConfirmed) }.filter { later ->
+                val names = MedicineWording.names(later.title, stem)
+                when {
+                    several -> later.type == CURRENT_MEDICATION && names && MedicineWording.listsSeveral(later.title)
+                    MedicineWording.replacedMedicines(later.title).any { MedicineWording.names(entry.title, it) } -> true
+                    // A stop ends what earlier days gave; a new dose given at the same visit stays.
+                    MedicineWording.stopNames(later.title, stem) -> day(later.at).isAfter(day(lastConfirmed))
+                    else -> later.type == CURRENT_MEDICATION && names && MedicineWording.medicine(later.title) == stem
+                }
+            }.minOfOrNull { it.at }
+            entry.copy(endedAt = end)
+        }
+    }
 
     /**
      * An allergy or a regular medicine that several visits confirmed is one fact, not one per visit: confirmed facts

@@ -102,7 +102,7 @@ object TwinBriefingPrompt {
     }
 
     /** Changes with the instructions or the layout of the facts, so a kept briefing says what it was written from. */
-    const val VERSION = "2026-12-22-sorted-all"
+    const val VERSION = "2026-12-23-never-empty"
 
     /** A key of something the profile says; it is no twin entry. */
     const val PROFILE_KEY = "profile-"
@@ -176,6 +176,9 @@ object TwinBriefingPrompt {
             - When there is no heading for allergies or medicines, say nothing about them.
             - OLDER ILLNESSES, PROBABLY OVER and OLD MEDICINES are for you to know. Tell one only when it bears on
               something of this half-year.
+            - The story is never empty. When none of the four points has anything, say in one step that no allergy,
+              no regular medicine and no lasting illness is on record and that nothing was noted this half-year, and
+              in a second step name the older illnesses in a few words with their years, listing their numbers.
             - Tell each fact once. Use only the facts given. Add no diagnosis, no advice and no guess. Give a reason
               for something only when a fact's own words give it.
             - What the patient's profile says comes in the first step, after the allergies and medicines. A document
