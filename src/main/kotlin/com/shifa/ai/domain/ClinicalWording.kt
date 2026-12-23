@@ -1,36 +1,25 @@
 package com.shifa.ai.domain
 
+import com.shifa.shared.util.MedicineWording
+
 /**
  * What a fact's own words say about it, in the languages doctors dictate in (Uzbek in Latin script, Russian, English):
  * whether a medicine is taken for good, when needed or for a few days, whether an illness lasts, whether something was
  * an operation or a serious injury. Word lists, not a model: the same words always give the same answer, and what
  * they do not know stays unknown (see [TwinBriefingDigest], which never drops such a diagnosis or medicine silently).
+ * What names, stops or replaces a medicine is in [MedicineWording], which the twin itself goes by too.
  */
 internal object ClinicalWording {
     private const val DAYS_PER_WEEK = 7L
     private const val DAYS_PER_MONTH = 30L
 
-    // Below this a word is too short to tell two medicines apart.
-    private const val MIN_NAME = 4
-    private const val MIN_STEM = 5
-
-    // Russian and Uzbek endings change with the sentence ("lizinopril", "lizinoprila"): compare without them.
-    private const val ENDING = 2
-
-    private val apostrophes = Regex("[‘’ʻʼ`´]")
     private val word = Regex("[\\p{L}'-]+")
-    private val clause = Regex("[,;.()]")
+    private val clause = Regex("[;()]|[,.](?!\\d)")
 
     private val course = Regex(
         "(\\d+)\\s*-?\\s*(?:(kun|days?\\b|дн|ден)|(hafta|weeks?\\b|недел)|(oy(?:ga|lik|gacha)?\\b|months?\\b|мес))",
     )
     private val strength = Regex("\\d\\s*(?:mg|mkg|mcg|ml|мг|мкг|мл|g\\b|г\\b|%)")
-    private val replaced = listOf(
-        Regex("(?:in place of|instead of|replac(?:es|ing))\\s+([\\p{L}-]+)"),
-        Regex("(?:вместо|взамен)\\s+([\\p{L}-]+)"),
-        Regex("([\\p{L}'-]+)\\s+o'rniga"),
-    )
-
     private val singleDose = listOf("single dose", "bir marta", "однократно")
     private val longTerm = listOf(
         "long term", "long-term", "lifelong", "doimiy", "muntazam", "umrbod", "постоянно", "пожизненно", "длительно", "регулярно",
@@ -39,7 +28,6 @@ internal object ClinicalWording {
         "when needed", "as needed", "if needed", "attack", "zarur bo'l", "kerak bo'l", "xuruj", "по требованию", "при необходимости", "приступ",
     )
     private val forSymptom = listOf("for pain", "for fever", "og'riqda", "haroratda", "isitmada", "при боли", "при температуре")
-    private val stopped = listOf("stopped", "discontinued", "to'xtatil", "bekor qilin", "отменен", "отменён", "отменить", "прекращ")
     private val dosed = listOf("daily", "kuniga", "в день", "ежедневно", "har kuni")
 
     // Whole phrases only: "without aura" or "without displacement" denies nothing about the illness itself.
@@ -83,7 +71,7 @@ internal object ClinicalWording {
     )
     private val nothing = setOf("", "-", "no", "none", "n/a", "yo'q", "yoq", "нет", "нету", "отсутствуют", "отсутствует")
 
-    fun plain(text: String): String = text.lowercase().replace(apostrophes, "'")
+    fun plain(text: String): String = MedicineWording.plain(text)
 
     /** How many days the words give a course of medicine; null when they name no length. */
     fun courseDays(text: String): Long? {
@@ -104,26 +92,8 @@ internal object ClinicalWording {
 
     fun isForSymptom(text: String): Boolean = plain(text).hasAny(forSymptom)
 
-    fun isStopped(text: String): Boolean = plain(text).hasAny(stopped)
-
     /** Whether the words give a dose or how often it is taken: a medicine, not an advice such as "drink a lot". */
     fun hasDose(text: String): Boolean = plain(text).let { it.contains(strength) || it.hasAny(dosed) }
-
-    /** Whether one entry lists several medicines ("bisoprolol 5 mg, atorvastatin 20 mg and ..."). */
-    fun listsSeveral(text: String): Boolean = strength.findAll(plain(text)).count() > 1
-
-    /** The medicines these words say were replaced, as stems. */
-    fun replacedMedicines(text: String): List<String> =
-        replaced.flatMap { rule -> rule.findAll(plain(text)).map { stem(it.groupValues[1]) } }
-
-    /** The first medicine an entry names, as a stem; null when there is no word long enough. */
-    fun medicine(text: String): String? {
-        val own = replaced.fold(plain(text)) { rest, rule -> rest.replace(rule, " ") }
-        return word.findAll(own).map { it.value }.firstOrNull { it.length >= MIN_NAME }?.let(::stem)
-    }
-
-    /** Whether [text] names the medicine of this [stem]. */
-    fun names(text: String, stem: String): Boolean = word.findAll(plain(text)).any { it.value.startsWith(stem) }
 
     fun isLastingIllness(text: String): Boolean {
         val said = affirmed(text)
@@ -141,8 +111,6 @@ internal object ClinicalWording {
 
     // Without the parts that deny something ("no fracture on X-ray") or speak of the family.
     private fun affirmed(text: String): String = plain(text).split(clause).filterNot { " $it ".hasAny(negation) }.joinToString(",")
-
-    private fun stem(name: String): String = if (name.length - ENDING >= MIN_STEM) name.dropLast(ENDING) else name
 
     private fun String.hasAny(parts: Collection<String>): Boolean = parts.any { it in this }
 }

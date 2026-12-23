@@ -2,8 +2,8 @@ package com.shifa.shared.util
 
 /**
  * What an entry's own words say about a medicine being stopped or replaced, in the languages doctors dictate in (Uzbek
- * in Latin script, Russian, English). Word lists, not a model. The same rules as `ai.domain.ClinicalWording`, kept
- * here for the features that may not reach the AI package; a word added there is added here.
+ * in Latin script, Russian, English). Word lists, not a model. The one place for these rules: the twin and Sevara's
+ * briefings both go by them, so they never disagree on which medicines are taken now.
  */
 object MedicineWording {
     // Below this a word is too short to tell two medicines apart.
@@ -39,6 +39,9 @@ object MedicineWording {
     private val conjunction = Regex("\\s(?:and|but|va|lekin|ammo|и|но|а)\\s")
 
     fun plain(text: String): String = text.lowercase().replace(apostrophes, "'")
+
+    /** Whether the words say that something was stopped for good. */
+    fun isStopped(text: String): Boolean = stops(text).isNotEmpty()
 
     /** Whether the words that stop something name the medicine of this [stem] ("lisinopril stopped, continue losartan"). */
     fun stopNames(text: String, stem: String): Boolean = stops(text).any { names(it, stem) }

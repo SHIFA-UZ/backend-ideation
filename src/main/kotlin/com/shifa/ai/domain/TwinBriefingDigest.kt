@@ -1,5 +1,6 @@
 package com.shifa.ai.domain
 
+import com.shifa.shared.util.MedicineWording
 import java.time.LocalDate
 
 /**
@@ -71,22 +72,22 @@ internal object TwinBriefingDigest {
     /**
      * Which medicines the patient takes now. The entries are read oldest first: a newer entry of the same medicine
      * takes the place of the older one (a new dose), "losartan in place of lisinopril" ends lisinopril, and a course
-     * with a length is over when its days are. A medicine is taken now when its entry says so (its kind or its
-     * words), or when it follows one that was.
+     * with a length is over when its days are. A stop is often noted as a treatment ("lisinopril stopped because of
+     * a cough"), so those are read too. A medicine is taken now when its entry says so (its kind or its words), or
+     * when it follows one that was.
      */
     fun medicines(facts: List<Numbered>, today: LocalDate): Medicines {
         val now = mutableListOf<Numbered>()
         val whenNeeded = mutableListOf<Numbered>()
         val unclear = mutableListOf<Numbered>()
         val replacing = mutableListOf<Numbered>()
-        facts.filter { it.fact.type == "MEDICATION" || it.fact.type == "CURRENT_MEDICATION" }.forEach { entry ->
+        facts.filter { it.isMedicine() || (it.fact.type == "THERAPY" && MedicineWording.isStopped(it.fact.text)) }.forEach { entry ->
             val text = entry.fact.text
             val stated = entry.fact.type == "CURRENT_MEDICATION"
-            val followed = ClinicalWording.replacedMedicines(text).map { now.end(it) }.any { it }
+            val followed = MedicineWording.replacedMedicines(text).map { now.end(it) }.any { it }
             if (followed) replacing.add(entry)
             when {
-                ClinicalWording.isStopped(text) -> now.filter { ClinicalWording.medicine(it.fact.text)?.let { m -> ClinicalWording.names(text, m) } == true }
-                    .forEach { ended -> ClinicalWording.medicine(ended.fact.text)?.let { now.end(it) } }
+                MedicineWording.isStopped(text) -> listOf(now, whenNeeded, unclear).forEach { it.stop(entry) }
                 !stated && ClinicalWording.courseDays(text) != null -> Unit
                 !stated && ClinicalWording.isWhenNeeded(text) -> whenNeeded.renew(entry)
                 stated || followed || ClinicalWording.isLongTerm(text) || now.any { it.sameMedicine(entry) } -> {
@@ -118,18 +119,28 @@ internal object TwinBriefingDigest {
         }
 
     private fun Numbered.sameMedicine(newer: Numbered): Boolean =
-        ClinicalWording.medicine(fact.text)?.let { ClinicalWording.names(newer.fact.text, it) } == true
+        MedicineWording.medicine(fact.text)?.let { MedicineWording.names(newer.fact.text, it) } == true
 
     // An entry that lists several medicines stays when only one of them changed; the newer entry stands beside it.
     private fun MutableList<Numbered>.renew(newer: Numbered) {
-        removeAll { it.sameMedicine(newer) && (!ClinicalWording.listsSeveral(it.fact.text) || ClinicalWording.listsSeveral(newer.fact.text)) }
+        removeAll { it.sameMedicine(newer) && (!MedicineWording.listsSeveral(it.fact.text) || MedicineWording.listsSeveral(newer.fact.text)) }
         add(newer)
     }
 
+    // Ends what [stop] says was stopped. The medicine stands beside the word that stops it; a medicine entry may also
+    // name it earlier ("lisinopril 10 mg, stopped"). An entry of the same day is the new dose, not what was stopped.
+    private fun MutableList<Numbered>.stop(stop: Numbered) {
+        val earlier = filter { it.fact.date.isBefore(stop.fact.date) && !MedicineWording.listsSeveral(it.fact.text) }
+        val named = earlier.filter { taken -> MedicineWording.medicine(taken.fact.text)?.let { MedicineWording.stopNames(stop.fact.text, it) } == true }
+        removeAll(named.ifEmpty { if (stop.isMedicine()) earlier.filter { it.sameMedicine(stop) } else emptyList() })
+    }
+
+    private fun Numbered.isMedicine(): Boolean = fact.type == "MEDICATION" || fact.type == "CURRENT_MEDICATION"
+
     // Ends the medicine of [stem]; true when it was being taken.
     private fun MutableList<Numbered>.end(stem: String): Boolean {
-        val taken = any { ClinicalWording.names(it.fact.text, stem) }
-        removeAll { ClinicalWording.names(it.fact.text, stem) && !ClinicalWording.listsSeveral(it.fact.text) }
+        val taken = any { MedicineWording.names(it.fact.text, stem) }
+        removeAll { MedicineWording.names(it.fact.text, stem) && !MedicineWording.listsSeveral(it.fact.text) }
         return taken
     }
 
@@ -220,7 +231,7 @@ internal object TwinBriefingDigest {
                 "found" to told.filter { it.fact.type == "DIAGNOSIS" },
                 "complaint or check" to told.filter { it.fact.type == "SYMPTOM" },
                 "done" to told.filter { it.fact.type == "THERAPY" },
-                "medicine" to told.filter { it.fact.type == "MEDICATION" || it.fact.type == "CURRENT_MEDICATION" },
+                "medicine" to told.filter { it.isMedicine() },
             ).filter { it.second.isNotEmpty() }.joinToString("; ") { (label, of) -> "$label: ${of.joinToString(", ") { said(it, today) }}" }
             listOfNotNull(date.toString(), doctor, region, parts).joinToString(" | ")
         }

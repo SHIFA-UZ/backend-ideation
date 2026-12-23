@@ -89,6 +89,55 @@ class TwinBriefingDigestTest {
     }
 
     @Test
+    fun `a stop noted as a treatment ends the medicine, in each language`() {
+        listOf(
+            "Lizinopril 20 mg, kuniga 1 mahal" to "Lizinopril yo'tal sababli to'xtatildi",
+            "Lisinopril 20 mg once daily" to "Lisinopril stopped because of a dry cough, continue losartan",
+            "Лизиноприл 20 мг 1 раз в день" to "Лизиноприл отменён из-за кашля",
+            "Bisoprolol 2.5 mg once daily" to "Bisoprolol 2.5 mg stopped and losartan continued",
+        ).forEach { (medicine, stop) ->
+            val taken = medicines(
+                fact("2026-06-01", "CURRENT_MEDICATION", "Losartan 50 mg once daily"),
+                fact("2026-09-13", "CURRENT_MEDICATION", medicine),
+                fact("2026-11-29", "THERAPY", stop),
+            )
+
+            assertEquals(listOf(1), taken.now.numbers(), stop)
+        }
+    }
+
+    @Test
+    fun `a stop that is denied, conditional, short or about something else ends no medicine`() {
+        listOf(
+            "Aspirin was not stopped",
+            "Aspirin to'xtatilmadi",
+            "Аспирин не отменять",
+            "Aspirin to be stopped if the stomach hurts",
+            "Aspirin stopped 5 days before the operation",
+            "Aspirin vaqtincha to'xtatildi",
+            "Bleeding stopped, aspirin again from tomorrow",
+        ).forEach { words ->
+            val taken = medicines(
+                fact("2026-09-13", "CURRENT_MEDICATION", "Aspirin 75 mg once daily"),
+                fact("2026-11-29", "THERAPY", words),
+            )
+
+            assertEquals(listOf(1), taken.now.numbers(), words)
+        }
+    }
+
+    @Test
+    fun `a stop on the day of a new dose leaves the new dose`() {
+        val taken = medicines(
+            fact("2026-06-01", "CURRENT_MEDICATION", "Metformin 500 mg twice daily"),
+            fact("2026-11-29", "CURRENT_MEDICATION", "Metformin 1000 mg twice daily"),
+            fact("2026-11-29", "THERAPY", "Metformin 500 mg stopped"),
+        )
+
+        assertEquals(listOf(2), taken.now.numbers())
+    }
+
+    @Test
     fun `lasting illnesses and big events are told apart from what is over`() {
         val digest = TwinBriefingDigest.of(
             listOf(
