@@ -12367,6 +12367,12 @@
               "null"
             ]
           },
+          "endedAt": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "key": {
             "type": "string"
           },

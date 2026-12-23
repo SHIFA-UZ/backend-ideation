@@ -33,6 +33,8 @@ data class TwinEntryDto(
     val side: String?,
     /** Every visit that confirmed this fact, oldest first, when more than one did; empty otherwise. */
     val confirmedBy: List<TwinConfirmationDto>,
+    /** ISO-8601, UTC: since when a regular medicine is no longer taken as this entry says; null otherwise. */
+    val endedAt: String? = null,
 )
 
 data class TwinConfirmationDto(
@@ -79,6 +81,7 @@ fun TwinEntry.toDto() = TwinEntryDto(
     documentId = documentId,
     side = side,
     confirmedBy = confirmedBy.map { TwinConfirmationDto(it.doctorId, it.doctorName, it.at.toString(), it.appointmentId) },
+    endedAt = endedAt?.toString(),
 )
 
 fun TwinRegion.toDto() = TwinRegionDto(

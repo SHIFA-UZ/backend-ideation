@@ -43,7 +43,7 @@ class PatientTwinService(
 
         // An allergy or a regular medicine confirmed at several visits is one entry with its confirmations.
         val everyFact = committed.map { factEntry(it, TwinEntryKind.FACT, names) }
-        val factEntries = PatientTwinRules.mergeRepeated(everyFact)
+        val factEntries = PatientTwinRules.endMedicines(PatientTwinRules.mergeRepeated(everyFact))
         val draftEntries = drafts.map { factEntry(it, TwinEntryKind.DRAFT_FACT, names) }
         val documentEntries = documents.listDocumentsWithAccess(patientId, viewerDoctorId).mapNotNull { documentEntry(it) }
         val plannedEntries = appointments.findByPatientId(patientId)
