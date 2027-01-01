@@ -54,6 +54,16 @@ class VisitFactService(
         val tooth: Int? = null,
         /** LEFT, RIGHT or BOTH, when the speaker named a side. */
         val bodySide: String? = null,
+        /** DOCTOR, DOCUMENT, PATIENT or DEVICE. */
+        val source: String = "DOCTOR",
+        /** Whether an AI wrote the wording; null when that was not recorded. */
+        val aiGenerated: Boolean? = null,
+        val modelVersion: String? = null,
+        val promptVersion: String? = null,
+        val verifiedByDoctorId: Long? = null,
+        /** The wording before the doctor corrected it, or null. */
+        val originalText: String? = null,
+        val correctedAt: String? = null,
     )
 
     data class ClinicPatternDto(
@@ -106,6 +116,9 @@ class VisitFactService(
                     bodySide = item.bodySide,
                     status = PatientVisitFact.Status.DRAFT,
                     reflectionKept = true,
+                    aiGenerated = true,
+                    modelVersion = result.model,
+                    promptVersion = result.promptVersion,
                 )
             )
         }
@@ -127,6 +140,9 @@ class VisitFactService(
                     status = PatientVisitFact.Status.DROPPED,
                     reflectionKept = false,
                     dropReason = item.dropReason,
+                    aiGenerated = true,
+                    modelVersion = result.model,
+                    promptVersion = result.promptVersion,
                 )
             )
         }
@@ -208,6 +224,7 @@ class VisitFactService(
             if (fact.factType == PatientVisitFact.FactType.ALLERGY) addAllergyToRecord(fact)
             fact.status = PatientVisitFact.Status.COMMITTED
             fact.committedAt = now
+            fact.verifiedByDoctorId = doctor.id
             committed += factRepository.save(fact)
             incrementPattern(doctor.id, fact)
         }
@@ -295,6 +312,10 @@ class VisitFactService(
                 "Allergy \"${fact.text}\" added to the patient's record and timeline"
             PatientVisitFact.FactType.CURRENT_MEDICATION ->
                 "Regular medication \"${fact.text}\" added to patient timeline"
+            PatientVisitFact.FactType.FINDING ->
+                "Finding \"${fact.text}\" recorded on patient timeline"
+            PatientVisitFact.FactType.PROCEDURE ->
+                "Treatment \"${fact.text}\" done at the visit and added to patient timeline"
         }
         val existing = patternRepository.findByDoctorIdAndPatternKey(doctorId, key).orElse(null)
         if (existing != null) {
@@ -341,5 +362,12 @@ class VisitFactService(
         bodyRegion = fact.bodyRegion?.name,
         tooth = fact.tooth,
         bodySide = fact.bodySide?.name,
+        source = fact.source.name,
+        aiGenerated = fact.aiGenerated,
+        modelVersion = fact.modelVersion,
+        promptVersion = fact.promptVersion,
+        verifiedByDoctorId = fact.verifiedByDoctorId,
+        originalText = fact.originalText,
+        correctedAt = fact.correctedAt?.toString(),
     )
 }

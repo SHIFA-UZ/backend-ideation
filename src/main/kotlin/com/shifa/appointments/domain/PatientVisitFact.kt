@@ -72,6 +72,33 @@ class PatientVisitFact(
 
     @Column(name = "committed_at")
     var committedAt: Instant? = null,
+
+    /** Where the fact comes from. Every fact so far is said or confirmed in a doctor's visit. */
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 16)
+    var source: Source = Source.DOCTOR,
+
+    /** Whether an AI wrote the wording; null on facts stored before this was recorded. */
+    @Column(name = "ai_generated")
+    var aiGenerated: Boolean? = null,
+
+    /** The model that suggested the fact, and the version of the instructions it was given. */
+    @Column(name = "model_version", length = 128)
+    var modelVersion: String? = null,
+
+    @Column(name = "prompt_version", length = 64)
+    var promptVersion: String? = null,
+
+    /** The doctor who confirmed the fact; null on facts confirmed before this was recorded (then it is [doctorId]). */
+    @Column(name = "verified_by_doctor_id")
+    var verifiedByDoctorId: Long? = null,
+
+    /** The wording before the doctor's first correction; null when the fact was never corrected. */
+    @Column(name = "original_text", columnDefinition = "TEXT")
+    var originalText: String? = null,
+
+    @Column(name = "corrected_at")
+    var correctedAt: Instant? = null,
 ) {
     enum class FactType {
         MEDICATION,
@@ -84,6 +111,19 @@ class PatientVisitFact(
 
         /** A medicine the patient already takes regularly; no task is drafted for it. */
         CURRENT_MEDICATION,
+
+        /** What the doctor saw, heard or measured at this visit (an examination finding, a measured value in words). */
+        FINDING,
+
+        /** A treatment carried out at this visit (a filling, an injection); not a plan for later. */
+        PROCEDURE,
+    }
+
+    enum class Source {
+        DOCTOR,
+        DOCUMENT,
+        PATIENT,
+        DEVICE,
     }
 
     enum class Status {
