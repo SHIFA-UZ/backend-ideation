@@ -30,6 +30,9 @@ class VisitFactExtractionService(
 ) {
     private companion object {
         const val FACTS_MAX_TOKENS = 1200
+
+        /** Changes whenever the extraction instructions change; stored on every fact they produce. */
+        const val PROMPT_VERSION = "visit-facts-2027-01-01"
         const val MAX_TIMES_PER_DAY = 12
         const val MAX_DURATION_DAYS = 365
 
@@ -72,7 +75,12 @@ class VisitFactExtractionService(
     data class ExtractionResult(
         val kept: List<ExtractedFact>,
         val dropped: List<ExtractedFact>,
+        /** The model that suggested the facts (null when none answered), and the version of its instructions. */
+        val model: String? = null,
+        val promptVersion: String = PROMPT_VERSION,
     )
+
+    private data class Completion(val text: String, val model: String?)
 
     /**
      * [known]: the allergies and regular medicines already confirmed for this patient, as "TYPE: wording" lines
@@ -88,15 +96,20 @@ class VisitFactExtractionService(
             return ExtractionResult(emptyList(), emptyList())
         }
 
-        val candidates = runExtraction(spoken, language, known)
+        val (candidates, model) = runExtraction(spoken, language, known)
         val reflected = reflect(spoken, candidates, language)
         return ExtractionResult(
             kept = reflected.filter { it.reflectionKept },
             dropped = reflected.filter { !it.reflectionKept },
+            model = model,
         )
     }
 
-    private fun runExtraction(transcript: String, language: OutputLanguage, known: List<String>): List<ExtractedFact> {
+    private fun runExtraction(
+        transcript: String,
+        language: OutputLanguage,
+        known: List<String>,
+    ): Pair<List<ExtractedFact>, String?> {
         val langLine = when (language) {
             OutputLanguage.EN -> "Write text fields in English."
             OutputLanguage.RU -> "Write text fields in Russian."
@@ -113,7 +126,7 @@ Return ONLY valid JSON:
 {
   "items": [
     {
-      "factType": "MEDICATION" | "CURRENT_MEDICATION" | "ALLERGY" | "DIAGNOSIS" | "THERAPY" | "SYMPTOM",
+      "factType": "MEDICATION" | "CURRENT_MEDICATION" | "ALLERGY" | "DIAGNOSIS" | "THERAPY" | "SYMPTOM" | "FINDING" | "PROCEDURE",
       "text": "short clinical phrase",
       "quote": "exact or near-exact words from the transcript",
       "scheduleHint": "optional dose schedule if spoken, else null",
@@ -132,7 +145,15 @@ Rules:
 - ALLERGY: every allergy or intolerance the patient reports (the substance, for example "Penicillin allergy"). Always
   include it when one is spoken; "no allergies" is not an item.
 - DIAGNOSIS: diagnoses the doctor stated out loud (not guesses).
-- THERAPY: therapy / follow-up / non-drug plan steps the doctor stated.
+- THERAPY: therapy / follow-up / non-drug plan steps the doctor stated for the time after this visit.
+- PROCEDURE: a treatment the doctor carried out at this visit and said so (a filling placed, an injection given, a
+  wound dressed). What is planned for later is THERAPY, never PROCEDURE.
+- FINDING: what the doctor saw, heard or measured at this visit and said out loud (for example "blood pressure
+  150 over 95", "wheezing in the right lung", "deep cavity in tooth 46"). Keep a measured value with its number and
+  unit as spoken. A conclusion is a DIAGNOSIS, never a FINDING; what the patient feels is a SYMPTOM.
+- Something said NOT to be there ("no fever", "lungs are clear" is a FINDING; "no allergies" is not an item), and
+  something only considered or asked about ("it could be", "if it gets worse") is never a DIAGNOSIS, MEDICATION or
+  PROCEDURE.
 - SYMPTOM: symptoms the patient reported that the doctor acknowledged.
 - bodyRegion: the one place in the body the item is about. Choose the most exact name that fits:
   organs: $ORGAN_NAMES
@@ -156,8 +177,8 @@ Rules:
 - Prefer fewer accurate items over many weak ones.
 """.trimIndent()
 
-        val raw = completeJson(system + VisitFactRules.knownFactsPrompt(known), "Transcript:\n\n$transcript", language)
-        return parseItems(raw)
+        val answer = complete(system + VisitFactRules.knownFactsPrompt(known), "Transcript:\n\n$transcript", language)
+        return parseItems(answer.text) to answer.model
     }
 
     private fun reflect(
@@ -281,9 +302,12 @@ Language for reason: ${language.name}.
         n.path(key).asText("").trim().toIntOrNull()?.takeIf { it in 1..max }
 
     /** The routed providers first (Gemini, then OpenAI); the direct OpenAI request is what is left when neither answered. */
-    private fun completeJson(system: String, user: String, language: OutputLanguage): String {
-        scribeLlm?.completeJson(system, user, language, FACTS_MAX_TOKENS)?.let { return it }
-        if (openAiProps.apiKey.isBlank()) return """{"items":[]}"""
+    private fun completeJson(system: String, user: String, language: OutputLanguage): String =
+        complete(system, user, language).text
+
+    private fun complete(system: String, user: String, language: OutputLanguage): Completion {
+        scribeLlm?.complete(system, user, language, FACTS_MAX_TOKENS)?.let { return Completion(it.text, it.model) }
+        if (openAiProps.apiKey.isBlank()) return Completion("""{"items":[]}""", null)
         val payload = mapper.writeValueAsString(
             mapOf(
                 "model" to openAiProps.model,
@@ -307,11 +331,14 @@ Language for reason: ${language.name}.
         client.newCall(request).execute().use { response ->
             if (!response.isSuccessful) {
                 log.warn("Visit fact extraction HTTP {}", response.code)
-                return """{"items":[]}"""
+                return Completion("""{"items":[]}""", null)
             }
             val body = response.body?.string().orEmpty()
             val json = mapper.readTree(body)
-            return json.path("choices").path(0).path("message").path("content").asText("{}")
+            return Completion(
+                json.path("choices").path(0).path("message").path("content").asText("{}"),
+                json.path("model").asText(null) ?: openAiProps.model,
+            )
         }
     }
 

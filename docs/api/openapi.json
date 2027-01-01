@@ -3612,6 +3612,19 @@
         ],
         "type": "object"
       },
+      "CorrectVisitFactRequest": {
+        "properties": {
+          "text": {
+            "maxLength": 500,
+            "minLength": 0,
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
       "CountByDto": {
         "properties": {
           "count": {
@@ -13327,6 +13340,12 @@
       },
       "VisitFactDto": {
         "properties": {
+          "aiGenerated": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
           "appointmentId": {
             "format": "int64",
             "type": [
@@ -13352,6 +13371,12 @@
               "null"
             ]
           },
+          "correctedAt": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "createdAt": {
             "type": "string"
           },
@@ -13368,9 +13393,27 @@
             "format": "int64",
             "type": "integer"
           },
+          "modelVersion": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "originalText": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "patientId": {
             "format": "int64",
             "type": "integer"
+          },
+          "promptVersion": {
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "quote": {
             "type": [
@@ -13394,6 +13437,9 @@
               "null"
             ]
           },
+          "source": {
+            "type": "string"
+          },
           "status": {
             "type": "string"
           },
@@ -13406,6 +13452,13 @@
               "integer",
               "null"
             ]
+          },
+          "verifiedByDoctorId": {
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
           }
         },
         "required": [
@@ -13414,9 +13467,172 @@
           "id",
           "patientId",
           "reflectionKept",
+          "source",
           "status",
           "text"
         ],
+        "type": "object"
+      },
+      "VisitNoteDto": {
+        "properties": {
+          "appointmentId": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "sections": {
+            "items": {
+              "$ref": "#/components/schemas/VisitNoteSectionDto"
+            },
+            "type": "array"
+          },
+          "state": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "appointmentId",
+          "sections",
+          "state"
+        ],
+        "type": "object"
+      },
+      "VisitNoteLineDto": {
+        "properties": {
+          "aiGenerated": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "bodyRegion": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "bodySide": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "confirmed": {
+            "type": "boolean"
+          },
+          "correctedAt": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "factId": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "factType": {
+            "type": "string"
+          },
+          "modelVersion": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "originalText": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "promptVersion": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "quote": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "scheduleHint": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "source": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          },
+          "tooth": {
+            "format": "int32",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "verifiedAt": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "verifiedByDoctorId": {
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "confirmed",
+          "factId",
+          "factType",
+          "source",
+          "text"
+        ],
+        "type": "object"
+      },
+      "VisitNoteSectionDto": {
+        "properties": {
+          "doctorText": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/VisitNoteLineDto"
+            },
+            "type": "array"
+          },
+          "section": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "lines",
+          "section"
+        ],
+        "type": "object"
+      },
+      "VisitNoteSectionTextRequest": {
+        "properties": {
+          "text": {
+            "maxLength": 5000,
+            "minLength": 0,
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
         "type": "object"
       },
       "VisitToCheckDto": {
@@ -20159,6 +20375,136 @@
         },
         "tags": [
           "consultation-controller"
+        ]
+      }
+    },
+    "/api/consultations/{appointmentId}/visit-note": {
+      "get": {
+        "operationId": "note",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "appointmentId",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/VisitNoteDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "visit-note-controller"
+        ]
+      }
+    },
+    "/api/consultations/{appointmentId}/visit-note/facts/{factId}": {
+      "put": {
+        "operationId": "correctFact",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "appointmentId",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "path",
+            "name": "factId",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CorrectVisitFactRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/VisitNoteDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "visit-note-controller"
+        ]
+      }
+    },
+    "/api/consultations/{appointmentId}/visit-note/sections/{section}": {
+      "put": {
+        "operationId": "saveSectionText",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "appointmentId",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "path",
+            "name": "section",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VisitNoteSectionTextRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/VisitNoteDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "visit-note-controller"
         ]
       }
     },
